@@ -272,15 +272,6 @@ fun HomeScreen(
                 ) {
                     HomeGridServiceCard(
                         modifier = Modifier.weight(1f),
-                        icon = Icons.Default.AppRegistration,
-                        title = if (isHindi) "पंजीकरण" else "Register",
-                        subtitle = if (isHindi) "डीलर पंजीकरण" else "Dealer Register",
-                        iconBgColor = Color(0xFFEFF6FF),
-                        iconColor = Color(0xFF2563EB),
-                        onClick = { onNavigateToPage("dealer_registration") }
-                    )
-                    HomeGridServiceCard(
-                        modifier = Modifier.weight(1f),
                         icon = Icons.Default.ContactPhone,
                         title = if (isHindi) "संपर्क करें" else "Contact Us",
                         subtitle = if (isHindi) "पता और पूछताछ" else "Address & Call",
@@ -345,7 +336,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = prod.packingSizes.split(",").firstOrNull() ?: "",
+                                    text = if (isHindi) "उत्कृष्ट श्रेणी" else "Premium Standard",
                                     fontSize = 10.sp,
                                     color = Color.Gray
                                 )
@@ -615,7 +606,7 @@ fun ProductsScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
                         contentColor = RoyalRedPrimary,
                         modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                     ) {
-                        Text(text = "Pak: ${prod.packingSizes}", fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        Text(text = if (isHindi) "शुद्ध गुणवत्ता" else "Premium Quality", fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                     }
                     
                     Text(
@@ -684,13 +675,13 @@ fun ProductDetailDialog(prod: ProductEntity, isHindi: Boolean, onDismiss: () -> 
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = CardBorderColor)
 
-                // Packing Size
+                // Quality Status Row
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = if (isHindi) "उपलब्ध पैकिंग:" else "Packing sizes:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = DarkGreyText)
-                    Text(text = prod.packingSizes, fontSize = 13.sp, color = RoyalRedPrimary, fontWeight = FontWeight.Bold)
+                    Text(text = if (isHindi) "उत्पाद स्तर:" else "Product Grade:", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = DarkGreyText)
+                    Text(text = if (isHindi) "सर्वोत्तम चक्की शुद्ध" else "Premium Stone Ground", fontSize = 13.sp, color = RoyalRedPrimary, fontWeight = FontWeight.Bold)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -736,22 +727,101 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
     val selectedState by viewModel.selectedState.collectAsState()
     val selectedDistrict by viewModel.selectedDistrict.collectAsState()
     
-    val districts by viewModel.districtsList.collectAsState()
     val rates by viewModel.allRates.collectAsState()
 
-    var passwordInput by remember { mutableStateOf("") }
-    var ratesUnlocked by remember { mutableStateOf(false) }
-    var passwordError by remember { mutableStateOf(false) }
-
-    // Clear unlock state when state or district changes to ensure prompt re-verification
-    LaunchedEffect(selectedState, selectedDistrict) {
-        ratesUnlocked = false
-        passwordInput = ""
-        passwordError = false
-    }
+    var userPasswordInput by remember { mutableStateOf("") }
+    var isUnlocked by remember(selectedState, selectedDistrict) { mutableStateOf(false) }
 
     val context = LocalContext.current
     val todayStr = viewModel.getCurrentDateString()
+
+    // 1. Initialize Android TextToSpeech (TTS)
+    var tts by remember { mutableStateOf<android.speech.tts.TextToSpeech?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        var ttsInstance: android.speech.tts.TextToSpeech? = null
+        ttsInstance = android.speech.tts.TextToSpeech(context) { status ->
+            if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                ttsInstance?.let { safeTts ->
+                    val resultLanguage = safeTts.setLanguage(java.util.Locale("hi", "IN"))
+                    if (resultLanguage != android.speech.tts.TextToSpeech.LANG_MISSING_DATA && 
+                        resultLanguage != android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                        ttsReady = true
+                    } else {
+                        safeTts.language = java.util.Locale.getDefault()
+                        ttsReady = true
+                    }
+                }
+            }
+        }
+        tts = ttsInstance
+        onDispose {
+            ttsInstance?.stop()
+            ttsInstance?.shutdown()
+        }
+    }
+
+    // Filter Rates based on selected state & district
+    val districtRates = rates.filter { 
+        !it.isForRate && 
+        it.state.trim().equals(selectedState.trim(), ignoreCase = true) && 
+        it.district.trim().equals(selectedDistrict.trim(), ignoreCase = true) && 
+        it.status == "Active"
+    }
+
+    // TTS Speaks dynamic rates list whenever selection changes
+    val announceRates: (String, String, List<com.example.data.DailyRateEntity>) -> Unit = { stateName, distName, currentRates ->
+        if (ttsReady && tts != null && stateName.isNotEmpty() && distName.isNotEmpty()) {
+            val sentence = if (isHindi) {
+                val region = if (stateName.trim().equals(distName.trim(), ignoreCase = true)) "$stateName " else "$stateName के $distName "
+                val header = "${region} से आज के राजशाही आटा भाव की ताज़ा जानकारी। "
+                val body = if (currentRates.isEmpty()) {
+                    "इस क्षेत्र के लिए आज का कोई नया भाव अभी घोषित नहीं हुआ है।"
+                } else {
+                    currentRates.map { r ->
+                        val prod = products.find { it.id == r.productId }
+                        val prodName = prod?.nameHi ?: "उत्पाद"
+                        val diffDesc = when {
+                            r.rateDifference.contains("+") -> " जिसमें ${r.rateDifference.replace("+", "")} की बढ़ोतरी हुई है। "
+                            r.rateDifference.contains("-") -> " जिसमें ${r.rateDifference.replace("-", "")} की कमी हुई है। "
+                            else -> "। "
+                        }
+                        "${prodName} का आज का भाव ${r.rate.toInt()} रुपये है ${diffDesc}"
+                    }.joinToString(" ")
+                }
+                header + body
+            } else {
+                val header = "Today's Rajshahi prices for $distName, $stateName. "
+                val body = if (currentRates.isEmpty()) {
+                    "No custom price sheets have been published for this area today."
+                } else {
+                    currentRates.map { r ->
+                        val prod = products.find { it.id == r.productId }
+                        val prodName = prod?.nameEn ?: "Product"
+                        val diffDesc = when {
+                            r.rateDifference.contains("+") -> " with an increase of ${r.rateDifference.replace("+", "")} rupees. "
+                            r.rateDifference.contains("-") -> " with a decrease of ${r.rateDifference.replace("-", "")} rupees. "
+                            else -> ". "
+                        }
+                        "${prodName} is priced at ${r.rate.toInt()} rupees ${diffDesc}"
+                    }.joinToString(" ")
+                }
+                header + body
+            }
+            tts?.speak(sentence, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "rate_announcement")
+        }
+    }
+
+    // Automatically speak rates selection is complete
+    LaunchedEffect(selectedState, selectedDistrict, ttsReady, isUnlocked) {
+        if (selectedState.isNotEmpty() && selectedDistrict.isNotEmpty() && ttsReady) {
+            val requiredPassword = districtRates.firstOrNull { it.ratePassword.isNotEmpty() }?.ratePassword ?: ""
+            if (requiredPassword.isEmpty() || isUnlocked) {
+                announceRates(selectedState, selectedDistrict, districtRates)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -770,7 +840,7 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
                     color = DarkGreyText
                 )
                 Text(
-                    text = if (isHindi) "अपना राज्य और जिला चुनें, इसके बाद पासवर्ड डालकर आज के रेट जानें।" else "Select your State & District, and enter password to authorized-view today's rates.",
+                    text = if (isHindi) "अपना राज्य और जिला चुनें और आज के राजशाही आटा भाव की तुरंत लाइव आवाज़ सुनें।" else "Select your State & District to instantly view and hear live audio prices.",
                     fontSize = 12.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(top = 4.dp)
@@ -778,141 +848,58 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
             }
         }
 
-        // Selection section card (shown if not unlocked yet, or can be permanently visible at the top)
-        if (!ratesUnlocked) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(16.dp)),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // 1. STATE SELECTOR
+        // Selection section card 
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(16.dp)),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // 1. STATE SELECTOR DROPDOWN
+                    Text(
+                        text = if (isHindi) "राज्य का चयन करें" else "Select State",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalRedPrimary
+                    )
+
+                    com.example.ui.components.OrnateDropdownSelector(
+                        label = if (isHindi) "राज्य" else "State Name",
+                        selectedValue = selectedState,
+                        options = com.example.ui.components.IndiaStatesAndDistricts.keys.toList().sorted(),
+                        onValueChange = {
+                            viewModel.selectState(it)
+                        },
+                        placeholder = if (isHindi) "अपना राज्य चुनें" else "Select Indian State"
+                    )
+
+                    // 2. DISTRICT SELECTOR (if state selected)
+                    if (selectedState.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (isHindi) "राज्य का चयन करें" else "Select State",
+                            text = if (isHindi) "जिले का चयन करें" else "Select District",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = RoyalRedPrimary
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp)
-                        ) {
-                            if (states.isEmpty()) {
-                                Text(
-                                    text = if (isHindi) "कोई राज्य उपलब्ध नहीं है" else "No active states found",
-                                    fontSize = 13.sp,
-                                    color = Color.Gray
-                                )
-                            }
-                            states.forEach { st ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (selectedState == st) GoldSecondary else SoftWhiteBackground)
-                                        .border(1.dp, if (selectedState == st) GoldSecondary else CardBorderColor, CircleShape)
-                                        .clickable { viewModel.selectState(st) }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(text = st, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
 
-                        // 2. DISTRICT SELECTOR (if state selected)
-                        if (selectedState.isNotEmpty()) {
-                            Text(
-                                text = if (isHindi) "जिले का चयन करें" else "Select District",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = RoyalRedPrimary
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp)
-                            ) {
-                                if (districts.isEmpty()) {
-                                    Text(
-                                        text = if (isHindi) "लोड हो रहा है..." else "Loading districts...",
-                                        fontSize = 12.sp,
-                                        color = Color.Gray
-                                    )
-                                }
-                                districts.forEach { dist ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(if (selectedDistrict == dist) GoldSecondary else SoftWhiteBackground)
-                                                .border(1.dp, if (selectedDistrict == dist) GoldSecondary else CardBorderColor, CircleShape)
-                                                .clickable { viewModel.selectDistrict(dist) }
-                                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(text = dist, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                }
-                            }
-                        }
-
-                        // 3. SECURE SHOPKEEPER PASSWORD PROMPT
-                        if (selectedState.isNotEmpty() && selectedDistrict.isNotEmpty()) {
-                            HorizontalDivider(color = CardBorderColor, modifier = Modifier.padding(vertical = 4.dp))
-                            
-                            Text(
-                                text = if (isHindi) "सुरक्षित दुकानदार पासवर्ड दर्ज करें" else "Enter Shopkeeper Unlock Password",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DarkGreyText
-                            )
-
-                            OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = { passwordInput = it; passwordError = false },
-                                placeholder = { Text(if (isHindi) "दुकानदार पासवर्ड" else "e.g. shop123") },
-                                modifier = Modifier.fillMaxWidth().testTag("shopkeeper_unlock_field"),
-                                shape = RoundedCornerShape(8.dp),
-                                trailingIcon = { Icon(Icons.Default.Lock, contentDescription = "Lock", tint = RoyalRedPrimary) },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation()
-                            )
-
-                            if (passwordError) {
-                                Text(
-                                    text = if (isHindi) "गलत दुकानदार पासवर्ड! कृपया पुनः प्रयास करें या व्यवस्थापक से क्रेडेंशियल प्राप्त करें।" else "Incorrect password! Please ask the Admin for the valid passcode.",
-                                    color = Color.Red,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-
-                            Button(
-                                onClick = {
-                                    val expectedPass = config.shopkeeperPassword.trim()
-                                    if (passwordInput.trim() == expectedPass) {
-                                        ratesUnlocked = true
-                                        passwordError = false
-                                        Toast.makeText(context, if (isHindi) "दुकानदार भाव सफलतापूर्वक अनलॉक किए गए!" else "Rates successfully unlocked!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        passwordError = true
-                                    }
-                                },
-                                enabled = passwordInput.trim().isNotEmpty(),
-                                modifier = Modifier.fillMaxWidth().testTag("shopkeeper_unlock_btn"),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(if (isHindi) "भाव देखें (अनलॉक)" else "View Daily Rates")
-                            }
-                        }
+                        com.example.ui.components.OrnateDropdownSelector(
+                            label = if (isHindi) "जिला" else "District Name",
+                            selectedValue = selectedDistrict,
+                            options = com.example.ui.components.IndiaStatesAndDistricts[selectedState] ?: emptyList(),
+                            onValueChange = {
+                                viewModel.selectDistrict(it)
+                            },
+                            placeholder = if (isHindi) "अपना जिला चुनें" else "Select District"
+                        )
                     }
                 }
             }
         }
 
-        // UNLOCKED RATES RESULTS!
-        if (ratesUnlocked) {
-            val districtRates = rates.filter { 
-                !it.isForRate && it.state == selectedState && it.district == selectedDistrict && it.status == "Active"
-            }
+        // AUTO-LOADED RATES RESULTS! (Shown if state & district are selected)
+        if (selectedState.isNotEmpty() && selectedDistrict.isNotEmpty()) {
             val globalForRates = rates.filter { 
                 it.isForRate && it.status == "Active"
             }
@@ -925,15 +912,36 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
                     border = BorderStroke(2.dp, GoldSecondary)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF27AE60), modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isHindi) "आज का आधिकारिक भाव स्वीकृत!" else "Official Rates Unlocked!",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2E7D32)
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Verified, contentDescription = "Verified", tint = Color(0xFF27AE60), modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isHindi) "आज का आधिकारिक भाव" else "Official Live Rates",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF2E7D32)
+                                )
+                            }
+
+                            // Dynamic Speaker Button to Repeat Speech Announcement
+                            IconButton(
+                                onClick = { announceRates(selectedState, selectedDistrict, districtRates) },
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(GoldSecondary.copy(alpha = 0.2f))
+                                    .size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VolumeUp,
+                                    contentDescription = "Speak Rates",
+                                    tint = RoyalRedPrimary
+                                )
+                            }
                         }
 
                         Text(
@@ -953,249 +961,336 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
                 }
             }
 
-            // 1. STATE & DISTRICT SPECIFIC RATES SECTION
-            item {
-                Text(
-                    text = if (isHindi) "जिला-वार आज के भाव (${selectedDistrict})" else "Regional Rates (${selectedDistrict})",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = RoyalRedPrimary
-                )
-            }
+            val requiredPassword = districtRates.firstOrNull { it.ratePassword.isNotEmpty() }?.ratePassword ?: ""
 
-            if (districtRates.isEmpty()) {
+            if (requiredPassword.isNotEmpty() && !isUnlocked) {
                 item {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(16.dp)),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(2.dp, GoldSecondary)
                     ) {
-                        Box(modifier = Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (isHindi) "इस जिले के लिए आज कोई विशेष भाव अपडेट नहीं किए गए हैं।" else "No custom rate sheets registered for this district today.",
-                                color = Color.Gray,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(districtRates) { rate ->
-                    val associatedProduct = products.find { it.id == rate.productId }
-                    Card(
-                        modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(12.dp)),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            associatedProduct?.let { prod ->
-                                ProductGraphic(imageResName = prod.imageResName, modifier = Modifier.size(60.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(RoyalRedPrimary.copy(alpha = 0.1f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Passcode Required",
+                                    tint = RoyalRedPrimary,
+                                    modifier = Modifier.size(32.dp)
+                                )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = associatedProduct?.let { if (isHindi) it.nameHi else it.nameEn } ?: "Product",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = if (isHindi) "दैनिक भाव पासवर्ड सुरक्षित है" else "Daily Rates Password Locked",
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp,
                                     color = DarkGreyText
                                 )
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Pack Size: ${rate.packingSize}",
-                                    fontSize = 11.sp,
-                                    color = Color.Gray
+                                    text = if (isHindi) 
+                                        "कृपया $selectedDistrict के आज के ताज़ा रेट देखने के लिए उत्पादक द्वारा दिया गया पासवर्ड दर्ज करें।" 
+                                        else "Please enter the daily security password to unlock today's official prices list for $selectedDistrict.",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray,
+                                    textAlign = TextAlign.Center
                                 )
-                                if ((isHindi && rate.adminNoteHi.isNotEmpty()) || (!isHindi && rate.adminNoteEn.isNotEmpty())) {
-                                    Text(
-                                        text = "Note: " + if (isHindi) rate.adminNoteHi else rate.adminNoteEn,
-                                        fontSize = 10.sp,
-                                        color = RoyalRedPrimary,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
                             }
 
-                            // Rate Display Tag
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "₹${rate.rate}",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = RoyalRedPrimary
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = when (rate.priceStatus) {
-                                            "Up" -> Icons.Default.TrendingUp
-                                            "Down" -> Icons.Default.TrendingDown
-                                            else -> Icons.Default.TrendingFlat
-                                        },
-                                        contentDescription = rate.priceStatus,
-                                        tint = when (rate.priceStatus) {
-                                            "Up" -> PriceUpGreen
-                                            "Down" -> PriceDownRed
-                                            else -> Color.Gray
-                                        },
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
-                                    Text(
-                                        text = rate.rateDifference,
-                                        fontSize = 11.sp,
-                                        color = when (rate.priceStatus) {
-                                            "Up" -> PriceUpGreen
-                                            "Down" -> PriceDownRed
-                                            else -> Color.Gray
-                                        },
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. GLOBAL FOR CO-OPERATIVE SPECIAL RATES SECTION
-            item {
-                Text(
-                    text = if (isHindi) "विशेष FOR (Free On Rail/Road) भाव" else "Special FOR Rates (Same for all areas)",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = Color(0xFF27AE60)
-                )
-            }
-
-            if (globalForRates.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Box(modifier = Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (isHindi) "आज के लिए कोई FOR भाव निर्धारित नहीं किए गए हैं।" else "No Global FOR flat rate sheets are currently published today.",
-                                color = Color.Gray,
-                                fontSize = 12.sp,
-                                textAlign = TextAlign.Center
+                            OutlinedTextField(
+                                value = userPasswordInput,
+                                onValueChange = { userPasswordInput = it },
+                                label = { Text(if (isHindi) "सुरक्षा पासवर्ड दर्ज करें" else "Enter Security Password") },
+                                placeholder = { Text("E.g. UP100") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                leadingIcon = {
+                                    Icon(Icons.Default.VpnKey, contentDescription = "Password", tint = Color.Gray)
+                                },
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
                             )
+
+                            Button(
+                                onClick = {
+                                    if (userPasswordInput.trim() == requiredPassword.trim()) {
+                                        isUnlocked = true
+                                        Toast.makeText(context, if (isHindi) "सफलतापूर्वक अनलॉक किया गया!" else "Unlocked successfully!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, if (isHindi) "गलत पासवर्ड! कृपया सही दर्ज करें।" else "Incorrect password! Please try again.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Text(
+                                    text = if (isHindi) "पासवर्ड दर्ज करें (Unlock)" else "Unlock Today's Rates",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 }
             } else {
-                items(globalForRates) { rate ->
-                    val associatedProduct = products.find { it.id == rate.productId }
-                    Card(
-                        modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(12.dp)),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFF27AE60).copy(alpha = 0.3f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                // 1. STATE & DISTRICT SPECIFIC RATES SECTION
+                item {
+                    Text(
+                        text = if (isHindi) "जिला-वार आज के भाव (${selectedDistrict})" else "Regional Rates (${selectedDistrict})",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = RoyalRedPrimary
+                    )
+                }
+
+                if (districtRates.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            associatedProduct?.let { prod ->
-                                ProductGraphic(imageResName = prod.imageResName, modifier = Modifier.size(60.dp))
+                            Box(modifier = Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (isHindi) "इस जिले के लिए आज कोई विशेष भाव अपडेट नहीं किए गए हैं।" else "No custom rate sheets registered for this district today.",
+                                    color = Color.Gray,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                        }
+                    }
+                } else {
+                    items(districtRates) { rate ->
+                        val associatedProduct = products.find { it.id == rate.productId }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(12.dp)),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                associatedProduct?.let { prod ->
+                                    ProductGraphic(imageResName = prod.imageResName, modifier = Modifier.size(60.dp))
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = associatedProduct?.let { if (isHindi) it.nameHi else it.nameEn } ?: "Product",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = DarkGreyText
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFFE8F8F5))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text("FOR FLAT", fontSize = 8.sp, color = Color(0xFF117A65), fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isHindi) "ताजा भाव अपडेट" else "Latest Rate Update",
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
+                                    )
+                                    if ((isHindi && rate.adminNoteHi.isNotEmpty()) || (!isHindi && rate.adminNoteEn.isNotEmpty())) {
+                                        Text(
+                                            text = "Note: " + if (isHindi) rate.adminNoteHi else rate.adminNoteEn,
+                                            fontSize = 10.sp,
+                                            color = RoyalRedPrimary,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
                                     }
                                 }
-                                Text(
-                                    text = "Pack Size: ${rate.packingSize}",
-                                    fontSize = 11.sp,
-                                    color = Color.Gray
-                                )
-                                if ((isHindi && rate.adminNoteHi.isNotEmpty()) || (!isHindi && rate.adminNoteEn.isNotEmpty())) {
-                                    Text(
-                                        text = "Note: " + if (isHindi) rate.adminNoteHi else rate.adminNoteEn,
-                                        fontSize = 10.sp,
-                                        color = Color(0xFF117A65),
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
-                            }
 
-                            // FOR Rate Display Tag
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "₹${rate.rate}",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color(0xFF27AE60)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = when (rate.priceStatus) {
-                                            "Up" -> Icons.Default.TrendingUp
-                                            "Down" -> Icons.Default.TrendingDown
-                                            else -> Icons.Default.TrendingFlat
-                                        },
-                                        contentDescription = rate.priceStatus,
-                                        tint = when (rate.priceStatus) {
-                                            "Up" -> PriceUpGreen
-                                            "Down" -> PriceDownRed
-                                            else -> Color.Gray
-                                        },
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
+                                // Rate Display Tag
+                                Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = rate.rateDifference,
-                                        fontSize = 11.sp,
-                                        color = when (rate.priceStatus) {
-                                            "Up" -> PriceUpGreen
-                                            "Down" -> PriceDownRed
-                                            else -> Color.Gray
-                                        },
-                                        fontWeight = FontWeight.Bold
+                                        text = "₹${rate.rate}",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = RoyalRedPrimary
                                     )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = when (rate.priceStatus) {
+                                                "Up" -> Icons.Default.TrendingUp
+                                                "Down" -> Icons.Default.TrendingDown
+                                                else -> Icons.Default.TrendingFlat
+                                            },
+                                            contentDescription = rate.priceStatus,
+                                            tint = when (rate.priceStatus) {
+                                                "Up" -> PriceUpGreen
+                                                "Down" -> PriceDownRed
+                                                else -> Color.Gray
+                                            },
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = rate.rateDifference,
+                                            fontSize = 11.sp,
+                                            color = when (rate.priceStatus) {
+                                                "Up" -> PriceUpGreen
+                                                "Down" -> PriceDownRed
+                                                else -> Color.Gray
+                                            },
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            item {
-                Button(
-                    onClick = {
-                        viewModel.clearLookup()
-                        ratesUnlocked = false
-                        passwordInput = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (isHindi) "पीछे जाएं / दूसरा जिला चुनें" else "Lock Rates / Reset Location")
+                // 2. GLOBAL FOR CO-OPERATIVE SPECIAL RATES SECTION
+                item {
+                    Text(
+                        text = if (isHindi) "विशेष FOR (Free On Rail/Road) भाव" else "Special FOR Rates (Same for all areas)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = Color(0xFF27AE60)
+                    )
+                }
+
+                if (globalForRates.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Box(modifier = Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (isHindi) "आज के लिए कोई FOR भाव निर्धारित नहीं किए गए हैं।" else "No Global FOR flat rate sheets are currently published today.",
+                                    color = Color.Gray,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(globalForRates) { rate ->
+                        val associatedProduct = products.find { it.id == rate.productId }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(12.dp)),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF27AE60).copy(alpha = 0.3f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                associatedProduct?.let { prod ->
+                                    ProductGraphic(imageResName = prod.imageResName, modifier = Modifier.size(60.dp))
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = associatedProduct?.let { if (isHindi) it.nameHi else it.nameEn } ?: "Product",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DarkGreyText
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFFE8F8F5))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("FOR FLAT", fontSize = 8.sp, color = Color(0xFF117A65), fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isHindi) "थोक दर अपडेट" else "Bulk Rate Update",
+                                        fontSize = 11.sp,
+                                        color = Color.Gray
+                                    )
+                                    if ((isHindi && rate.adminNoteHi.isNotEmpty()) || (!isHindi && rate.adminNoteEn.isNotEmpty())) {
+                                        Text(
+                                            text = "Note: " + if (isHindi) rate.adminNoteHi else rate.adminNoteEn,
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF117A65),
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                // FOR Rate Display Tag
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "₹${rate.rate}",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFF27AE60)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = when (rate.priceStatus) {
+                                                "Up" -> Icons.Default.TrendingUp
+                                                "Down" -> Icons.Default.TrendingDown
+                                                else -> Icons.Default.TrendingFlat
+                                            },
+                                            contentDescription = rate.priceStatus,
+                                            tint = when (rate.priceStatus) {
+                                                "Up" -> PriceUpGreen
+                                                "Down" -> PriceDownRed
+                                                else -> Color.Gray
+                                            },
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = rate.rateDifference,
+                                            fontSize = 11.sp,
+                                            color = when (rate.priceStatus) {
+                                                "Up" -> PriceUpGreen
+                                                "Down" -> PriceDownRed
+                                                else -> Color.Gray
+                                            },
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Button(
+                        onClick = {
+                            viewModel.clearLookup()
+                            viewModel.selectState("")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (isHindi) "दूसरा राज्य / जिला चुनें" else "Choose Different Area")
+                    }
                 }
             }
         }
 
-        // Demo showcase password helper so that preview users can unlock rates easily
+        // Feature Announcement Card: password system removed and live audio rates enabled
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1203,13 +1298,13 @@ fun DailyRateScreen(viewModel: AppViewModel, paddingValues: PaddingValues) {
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
-                        text = if (isHindi) "प्रदर्शन निर्देश (शोकेस):" else "Demo Shopkeeper Passcode:",
+                        text = if (isHindi) "अद्यतन सूचना (Feature Update):" else "Feature Updates:",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = RoyalRedPrimary
                     )
                     Text(
-                        text = if (isHindi) "दर देखने के लिए पासवर्ड '${config.shopkeeperPassword}' इस्तेमाल करें। एडमिन पैनल में इसे दोबारा बदला जा सकता है।" else "Use shopkeeper password '${config.shopkeeperPassword}' to unlock rates. It can be changed in the Admin Credentials section.",
+                        text = if (isHindi) "सुरक्षा क्रेडेंशियल (पासवर्ड) सुविधा हटा दी गई है। अब आप बिना पासवर्ड के सीधे अपने क्षेत्र का दैनिक भाव देख सकते हैं और लाइव ऑडियो सुन सकते हैं।" else "Password lock is now removed! You can view and hear live rates instantly for any region without typing credentials.",
                         fontSize = 10.sp,
                         color = DarkGreyText
                     )
@@ -1423,19 +1518,9 @@ fun MoreScreen(
             }
         }
 
-        // Security desk login trigger
+        // Spacer bottom
         item {
             Spacer(modifier = Modifier.height(16.dp))
-            Button(
-                onClick = onAdminLoginClick,
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
-                modifier = Modifier.fillMaxWidth().testTag("admin_login_trigger_btn"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.AdminPanelSettings, contentDescription = "Admin", modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(getTxt("admin_panel", isHindi).uppercase(), fontWeight = FontWeight.ExtraBold)
-            }
         }
     }
 }
@@ -1529,9 +1614,9 @@ fun AboutCompanyScreen(isHindi: Boolean, onBackClick: () -> Unit) {
             InfoCommitmentCard(
                 title = getTxt("infrastructure", isHindi),
                 content = if (isHindi)
-                    "वाराणसी स्थित हमारी विनिर्माण इकाई में दैनिक उत्पादन क्षमता 200 मीट्रिक टन है। पूरी तरह से स्वचालित स्टील सिपहर्ट्स, कस्टमाइज्ड ग्राइंडिंग चक्र और आधुनिक रोटरी क्लीनर सुसज्जित हैं।"
+                    "मऊ (चकबनीभार सालाहाबाद) स्थित हमारी विनिर्माण इकाई में दैनिक उत्पादन क्षमता 200 मीट्रिक टन है। पूरी तरह से स्वचालित स्टील सिपहर्ट्स, कस्टमाइज्ड ग्राइंडिंग चक्र और आधुनिक रोटरी क्लीनर सुसज्जित हैं।"
                 else
-                    "Our modern milling facility at Varanasi leverages fully automated material conveyers, high-speed rotary cleaners, automatic moisture managers, and automated touch-free bagging line producing 200 MT daily."
+                    "Our modern milling facility at Chakbabanibhar, Salahabad, Mau leverages fully automated material conveyers, high-speed rotary cleaners, automatic moisture managers, and automated touch-free bagging line producing 200 MT daily."
             )
         }
     }
@@ -1648,21 +1733,32 @@ fun DealerRegistrationScreen(viewModel: AppViewModel, isHindi: Boolean, onBackCl
                     singleLine = true
                 )
 
-                OutlinedTextField(
-                    value = state,
-                    onValueChange = { state = it },
-                    label = { Text(getTxt("state", isHindi) + " *") },
+                com.example.ui.components.OrnateDropdownSelector(
+                    label = getTxt("state", isHindi) + " *",
+                    selectedValue = state,
+                    options = com.example.ui.components.IndiaStatesAndDistricts.keys.toList().sorted(),
+                    onValueChange = {
+                        state = it
+                        district = ""
+                        city = ""
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("reg_state_field"),
-                    shape = RoundedCornerShape(8.dp)
+                    placeholder = if (isHindi) "राज्य चुनें" else "Select State"
                 )
 
-                OutlinedTextField(
-                    value = district,
-                    onValueChange = { district = it },
-                    label = { Text(getTxt("district", isHindi) + " *") },
-                    modifier = Modifier.fillMaxWidth().testTag("reg_dist_field"),
-                    shape = RoundedCornerShape(8.dp)
-                )
+                if (state.isNotEmpty()) {
+                    com.example.ui.components.OrnateDropdownSelector(
+                        label = getTxt("district", isHindi) + " *",
+                        selectedValue = district,
+                        options = com.example.ui.components.IndiaStatesAndDistricts[state] ?: emptyList(),
+                        onValueChange = {
+                            district = it
+                            city = it
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("reg_dist_field"),
+                        placeholder = if (isHindi) "जिला चुनें" else "Select District"
+                    )
+                }
 
                 OutlinedTextField(
                     value = city,
@@ -1728,7 +1824,7 @@ fun ContactScreen(viewModel: AppViewModel, isHindi: Boolean, onBackClick: () -> 
                 Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Dheeray Edible Private Limited", fontWeight = FontWeight.Black, fontSize = 17.sp, color = RoyalRedPrimary)
                     Text("Brand: RAJSHAHI FLOURS", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = GoldSecondary, modifier = Modifier.padding(top = 2.dp))
-                    Text("Office: Varanasi, Uttar Pradesh, India", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+                    Text("Office: Chakbabanibhar, Salahabad, Mau, Uttar Pradesh, India", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
                 }
             }
 
@@ -1766,7 +1862,7 @@ fun ContactScreen(viewModel: AppViewModel, isHindi: Boolean, onBackClick: () -> 
             ContactOptionRow(
                 icon = Icons.Default.Map,
                 title = getTxt("locate_us", isHindi),
-                value = "Ghats of Varanasi, UP",
+                value = "Chakbabanibhar, Salahabad, Mau, UP",
                 color = Color(0xFF3498DB)
             ) {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(config.companyMaps))
@@ -2023,5 +2119,383 @@ fun TopSubPageHeader(title: String, onBackClick: () -> Unit) {
         }
         Spacer(modifier = Modifier.width(16.dp))
         Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+fun LoginOnboardingScreen(
+    viewModel: AppViewModel,
+    onLoginSuccess: () -> Unit,
+    onAdminLoginSuccess: () -> Unit
+) {
+    val context = LocalContext.current
+    val config = viewModel.appConfig.collectAsState().value
+    
+    var activeTab by remember { mutableStateOf(0) } // 0 = Customer, 1 = Admin
+    var selectedLang by remember { mutableStateOf(config.currentLang) } // "en" / "hi"
+    val isFormHi = selectedLang == "hi"
+
+    // Customer Form States
+    var clientName by remember { mutableStateOf("") }
+    var clientPhone by remember { mutableStateOf("") }
+    var clientShopType by remember { mutableStateOf("") }
+
+    // Admin Form States
+    var adminUser by remember { mutableStateOf("") }
+    var adminPass by remember { mutableStateOf("") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SoftWhiteBackground)
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // App Branding Logo and Name Header
+            Spacer(modifier = Modifier.height(20.dp))
+            BrandLogo(
+                customLogoUrl = config.appLogoUrl,
+                isHindi = isFormHi,
+                modifier = Modifier
+                    .size(110.dp)
+                    .shadow(4.dp, RoundedCornerShape(16.dp))
+            )
+            
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (isFormHi) "राजशाही फ्लॉवर्स" else "RAJSHAHI FLOURS",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Black,
+                    color = RoyalRedPrimary
+                )
+                Text(
+                    text = if (isFormHi) "चुनें शुद्धता, चुनें उत्तम स्वाद" else "Premium Freshness & Purity Assured",
+                    fontSize = 11.sp,
+                    color = Color.Gray,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Segmented Double Tab selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, CardBorderColor, RoundedCornerShape(12.dp))
+                    .padding(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (activeTab == 0) RoyalRedPrimary else Color.Transparent)
+                        .clickable { activeTab = 0 }
+                        .testTag("customer_tab_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isFormHi) "ग्राहक लॉग इन" else "Customer Login",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = if (activeTab == 0) Color.White else Color.Gray
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (activeTab == 1) RoyalRedPrimary else Color.Transparent)
+                        .clickable { activeTab = 1 }
+                        .testTag("admin_tab_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isFormHi) "व्यवस्थापक लॉग इन" else "Admin Login",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = if (activeTab == 1) Color.White else Color.Gray
+                    )
+                }
+            }
+
+            if (activeTab == 0) {
+                // Customer Login Form Screen
+                Card(
+                    modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(16.dp)),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, CardBorderColor.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Language Selection Option right in the form
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isFormHi) "भाषा चुनें / Select Language" else "Select Language / भाषा चुनें",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkGreyText
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF3F4F6))
+                                    .padding(2.dp)
+                            ) {
+                                Text(
+                                    text = "EN",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedLang == "en") Color.White else Color.Gray,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selectedLang == "en") GoldSecondary else Color.Transparent)
+                                        .clickable { selectedLang = "en" }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "हिन्दी",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedLang == "hi") Color.White else Color.Gray,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selectedLang == "hi") GoldSecondary else Color.Transparent)
+                                        .clickable { selectedLang = "hi" }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
+
+                        // Column 1: Customer Full Name
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFormHi) "१. आपका नाम (Your Full Name) *" else "1. Your Full Name *",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalRedPrimary
+                            )
+                            OutlinedTextField(
+                                value = clientName,
+                                onValueChange = { clientName = it },
+                                placeholder = { Text(if (isFormHi) "अपना पूरा नाम लिखें (जैसे: मोहन सिंह)" else "E.g. Mohan Singh") },
+                                modifier = Modifier.fillMaxWidth().testTag("cust_name_input"),
+                                shape = RoundedCornerShape(8.dp),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Person, contentDescription = "Name", tint = Color.Gray)
+                                },
+                                singleLine = true
+                            )
+                            Text(
+                                text = if (isFormHi) "निर्देश: कृपया अपना वास्तविक नाम दर्ज़ करें ताकि एडमिन पहचान सके।" else "Guide: Enter your real/business name for verification.",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                        }
+
+                        // Column 2: Mobile Number
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFormHi) "२. मोबाइल नंबर (10-Digit Mobile) *" else "2. Active Mobile *",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalRedPrimary
+                            )
+                            OutlinedTextField(
+                                value = clientPhone,
+                                onValueChange = { if (it.length <= 10) clientPhone = it },
+                                placeholder = { Text("E.g. 9876543210") },
+                                modifier = Modifier.fillMaxWidth().testTag("cust_phone_input"),
+                                shape = RoundedCornerShape(8.dp),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Phone, contentDescription = "Phone", tint = Color.Gray)
+                                },
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                singleLine = true
+                            )
+                            Text(
+                                text = if (isFormHi) "निर्देश: अपना १० अंकों का सक्रिय मोबाइल नंबर दर्ज़ करें।" else "Guide: Provide your active 10-digit primary phone number.",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                        }
+
+                        // Column 3: Shop Category / किस चीज़ का दुकान है
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFormHi) "३. दुकान किस चीज़ की है? (Shop Type) *" else "3. Shop Category / Business Type *",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalRedPrimary
+                            )
+                            OutlinedTextField(
+                                value = clientShopType,
+                                onValueChange = { clientShopType = it },
+                                placeholder = { Text(if (isFormHi) "जैसे: किराना दुकान, जनरल स्टोर, होटल, हलवाई" else "E.g. Kirana Shop, Wholesaler, Bakery") },
+                                modifier = Modifier.fillMaxWidth().testTag("cust_shop_input"),
+                                shape = RoundedCornerShape(8.dp),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Storefront, contentDescription = "Shop Type", tint = Color.Gray)
+                                },
+                                singleLine = true
+                            )
+                            Text(
+                                text = if (isFormHi) "निर्देश: आप किस उपयोग के लिए सामान ले रहे हैं, दर्ज़ करें।" else "Guide: Mention what category of goods your shop sells.",
+                                fontSize = 10.sp,
+                                color = Color.Gray
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        val isFormValid = clientName.trim().isNotEmpty() && clientPhone.trim().length == 10 && clientShopType.trim().isNotEmpty()
+
+                        Button(
+                            onClick = {
+                                if (isFormValid) {
+                                    viewModel.registerAndLoginClient(
+                                        name = clientName.trim(),
+                                        phone = clientPhone.trim(),
+                                        shopType = clientShopType.trim(),
+                                        preferredLang = selectedLang,
+                                        onSuccess = {
+                                            viewModel.setLanguage(selectedLang)
+                                            onLoginSuccess()
+                                        },
+                                        onError = { err ->
+                                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                        }
+                                    )
+                                } else {
+                                    Toast.makeText(context, if (isFormHi) "कृपया सभी फील्ड सही ढंग से भरें!" else "Please fill all details correctly!", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("cust_submit_login_btn"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isFormValid) RoyalRedPrimary else Color.Gray.copy(alpha = 0.5f)
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (isFormHi) "आगे बढ़ें (Pradesh Entry)" else "Enter Today's Bazaar",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Admin login tab form screen
+                Card(
+                    modifier = Modifier.fillMaxWidth().shadow(2.dp, RoundedCornerShape(16.dp)),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, CardBorderColor.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = if (isFormHi) "व्यवस्थापक पैनल सुरक्षा लॉगिन" else "Operations Shield Verification",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            color = DarkGreyText
+                        )
+                        HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFormHi) "व्यवस्थापक यूज़रनेम (Admin ID) *" else "Admin Username *",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalRedPrimary
+                            )
+                            OutlinedTextField(
+                                value = adminUser,
+                                onValueChange = { adminUser = it },
+                                placeholder = { Text("E.g. Admin100") },
+                                modifier = Modifier.fillMaxWidth().testTag("admin_user_field"),
+                                shape = RoundedCornerShape(8.dp),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Person, contentDescription = "ID", tint = Color.Gray)
+                                },
+                                singleLine = true
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isFormHi) "सुरक्षा प्रवेश कोड (Passcode) *" else "Security Passcode *",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalRedPrimary
+                            )
+                            OutlinedTextField(
+                                value = adminPass,
+                                onValueChange = { adminPass = it },
+                                placeholder = { Text("Passcode") },
+                                modifier = Modifier.fillMaxWidth().testTag("admin_pass_field"),
+                                shape = RoundedCornerShape(8.dp),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Lock, contentDescription = "Lock", tint = Color.Gray)
+                                },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Button(
+                            onClick = {
+                                val expectedUser = config.adminUsername.trim()
+                                val expectedPass = config.adminPassword.trim()
+                                if (adminUser.trim() == expectedUser && adminPass.trim() == expectedPass) {
+                                    viewModel.setAdminLoggedIn(true)
+                                    onAdminLoginSuccess()
+                                } else {
+                                    Toast.makeText(context, if (isFormHi) "गलत यूज़रनेम या पासवर्ड!" else "Incorrect Admin credentials! Try again.", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_submit_btn"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (isFormHi) "सुरक्षित रूप से खोलें" else "Unlock Operations",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -14,9 +14,10 @@ import androidx.room.RoomDatabase
         DealerEntity::class,
         NoticeEntity::class,
         AdminLogEntity::class,
-        AppConfigEntity::class
+        AppConfigEntity::class,
+        RegisteredUserEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noticeDao(): NoticeDao
     abstract fun logDao(): LogDao
     abstract fun configDao(): ConfigDao
+    abstract fun userDao(): UserDao
 
     companion object {
         @Volatile

@@ -6,8 +6,16 @@ import kotlinx.coroutines.flow.firstOrNull
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 class FmcgRepository(private val db: AppDatabase) {
+
+    private val moshi: Moshi = Moshi.Builder()
+        .add(KotlinJsonAdapterFactory())
+        .build()
+
 
     val allProducts: Flow<List<ProductEntity>> = db.productDao().getAllProducts()
     val allAds: Flow<List<AdEntity>> = db.adDao().getAllAds()
@@ -18,6 +26,22 @@ class FmcgRepository(private val db: AppDatabase) {
     val allNotices: Flow<List<NoticeEntity>> = db.noticeDao().getAllNotices()
     val allLogs: Flow<List<AdminLogEntity>> = db.logDao().getAllLogs()
     val appConfig: Flow<AppConfigEntity?> = db.configDao().getConfigFlow()
+    val allRegisteredUsers: Flow<List<RegisteredUserEntity>> = db.userDao().getAllUsersFlow()
+
+    // Registered user database operations
+    suspend fun getUserByPhone(phone: String): RegisteredUserEntity? {
+        return db.userDao().getUserByPhone(phone)
+    }
+
+    suspend fun insertOrUpdateUser(user: RegisteredUserEntity) {
+        db.userDao().insertUser(user)
+        pushUsersToCloud()
+    }
+
+    suspend fun deleteUserById(id: Int) {
+        db.userDao().deleteUserById(id)
+        pushUsersToCloud()
+    }
 
     // Location lists helpers
     suspend fun getDistrictsForState(state: String): List<String> =
@@ -38,6 +62,7 @@ class FmcgRepository(private val db: AppDatabase) {
 
     suspend fun updateConfig(config: AppConfigEntity) {
         db.configDao().insertConfig(config)
+        pushConfigToCloud()
     }
 
     // Rate details checking with validation & expiry
@@ -75,18 +100,43 @@ class FmcgRepository(private val db: AppDatabase) {
     }
 
     // Insert actions
-    suspend fun addProduct(product: ProductEntity) = db.productDao().insertProduct(product)
-    suspend fun updateProduct(product: ProductEntity) = db.productDao().updateProduct(product)
-    suspend fun deleteProduct(id: Int) = db.productDao().deleteProductById(id)
+    suspend fun addProduct(product: ProductEntity) {
+        db.productDao().insertProduct(product)
+        pushProductsToCloud()
+    }
 
-    suspend fun addAd(ad: AdEntity) = db.adDao().insertAd(ad)
-    suspend fun deleteAd(id: Int) = db.adDao().deleteAdById(id)
+    suspend fun updateProduct(product: ProductEntity) {
+        db.productDao().updateProduct(product)
+        pushProductsToCloud()
+    }
 
-    suspend fun addRate(rate: DailyRateEntity) = db.rateDao().insertRate(rate)
-    suspend fun deleteRate(id: Int) = db.rateDao().deleteRateById(id)
+    suspend fun deleteProduct(id: Int) {
+        db.productDao().deleteProductById(id)
+        pushProductsToCloud()
+    }
+
+    suspend fun addAd(ad: AdEntity) {
+        db.adDao().insertAd(ad)
+    }
+
+    suspend fun deleteAd(id: Int) {
+        db.adDao().deleteAdById(id)
+    }
+
+    suspend fun addRate(rate: DailyRateEntity) {
+        db.rateDao().insertRate(rate)
+        pushRatesToCloud()
+    }
+
+    suspend fun deleteRate(id: Int) {
+        db.rateDao().deleteRateById(id)
+        pushRatesToCloud()
+    }
+
     suspend fun deleteOldRates() {
         val todayStr = getCurrentDateString()
         db.rateDao().deleteRatesNotMatchingDate(todayStr)
+        pushRatesToCloud()
     }
 
     suspend fun addLocationCode(code: LocationCodeEntity) = db.locationDao().insertLocationCode(code)
@@ -99,9 +149,18 @@ class FmcgRepository(private val db: AppDatabase) {
 
     suspend fun addNotice(notice: NoticeEntity) {
         db.noticeDao().insertNotice(notice)
+        pushNoticesToCloud()
     }
-    suspend fun deleteNotice(id: Int) = db.noticeDao().deleteNoticeById(id)
-    suspend fun markNoticeRead(notice: NoticeEntity) = db.noticeDao().updateNotice(notice.copy(isRead = true))
+
+    suspend fun deleteNotice(id: Int) {
+        db.noticeDao().deleteNoticeById(id)
+        pushNoticesToCloud()
+    }
+
+    suspend fun markNoticeRead(notice: NoticeEntity) {
+        db.noticeDao().updateNotice(notice.copy(isRead = true))
+        pushNoticesToCloud()
+    }
 
     suspend fun addLog(actionEn: String, actionHi: String) {
         db.logDao().insertLog(AdminLogEntity(actionEn = actionEn, actionHi = actionHi))
@@ -135,7 +194,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 nameHi = "चक्की फ्रेश आटा",
                 descEn = "Premium hand-picked Lokwan & Sharbati wheat, stone-ground to perfection to keep the rotis soft, fluffy and fiber-rich.",
                 descHi = "चयनित लोकवान और शरबती गेहूं से निर्मित, ठंडी पिसाई द्वारा तैयार आटा जो रोटियों को बेहद नरम, फूली हुई और पौष्टिक बनाए रखता है।",
-                packingSizes = "5 kg, 10 kg, 26 kg, 50 kg",
+                packingSizes = "बोरी, हाफ बोरी",
                 qualityEn = "No artificial preservatives. High fiber and natural bran core. 100% whole wheat.",
                 qualityHi = "कोई कृत्रिम तत्व नहीं। प्रचुर मात्रा में फाइबर और प्राकृतिक चोकर। 100% शुद्ध गेहूं।",
                 imageResName = "atta"
@@ -146,7 +205,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 nameHi = "सुपरफाइन मैदा",
                 descEn = "Perfect finely-sieved wheat flour ideal for crispy samosas, baking pizzas, cakes, naans and premium bakery goods.",
                 descHi = "बारीकी से छना हुआ मैदा जो समोसे, पिज्जा बेस, केक, नान और सभी बेकरी व्यंजनों के लिए सर्वोत्तम है।",
-                packingSizes = "10 kg, 50 kg",
+                packingSizes = "बोरी, कट्टा",
                 qualityEn = "Free flowing, consistent gluten strength, ultra white fine texture.",
                 qualityHi = "उत्कृष्ट ग्लूटेन क्षमता, सुसंगत महीन बनावट और चमकीला सफेद रूप।",
                 imageResName = "maida"
@@ -157,7 +216,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 nameHi = "प्रीमियम सूजी",
                 descEn = "Crispy granulated semolina, perfect for delicious sweet halwas, rava upma, instant idlis, and snacks.",
                 descHi = "दानेदार सूजी जो हलवा, उपमा, इडली और स्वादिष्ट व्यंजनों में विशेष कुरकुरापन लाती है।",
-                packingSizes = "10 kg, 50 kg",
+                packingSizes = "बोरी",
                 qualityEn = "Dust-free granules, rich sweet flavor, uniform golden size.",
                 qualityHi = "धूल रहित दाने, प्राकृतिक मधुर स्वाद और एक समान सुनहरा आकार।",
                 imageResName = "suji"
@@ -168,7 +227,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 nameHi = "बारीक रवा",
                 descEn = "Super fine premium rava designed for fast breakfast prep, crispy ravadosa, muthia, dhokla and sweets.",
                 descHi = "हल्का और पौष्टिक बारीक रवा जो झटपट डोसा, ढोकला और सुबह के नाश्ते के लिए अत्यंत उपयोगी है।",
-                packingSizes = "10 kg, 50 kg",
+                packingSizes = "बोरी",
                 qualityEn = "Double cleaned, low moisture levels, uniform milling.",
                 qualityHi = "डबल क्लीनिंग तकनीक द्वारा साफ, कम नमी और समान पिसाई।",
                 imageResName = "rava"
@@ -179,7 +238,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 nameHi = "स्वस्थ चोकर",
                 descEn = "High-fiber nutrition wheat bran designed primarily for high-grade dairy livestock to enhance digestion and milk output.",
                 descHi = "उच्च फाइबर युक्त चोकर जो पशुओं के पाचन और स्वास्थ्य को बेहतर बनाकर दूध उत्पादन बढ़ाने में सहायक है।",
-                packingSizes = "20 kg, 40 kg",
+                packingSizes = "बोरी",
                 qualityEn = "Rich in dietary protein and phosphorus. All-natural multi-screen processed.",
                 qualityHi = "प्राकृतिक प्रोटीन और फास्फोरस से भरपूर। बहुस्तरीय छना हुआ शुद्ध चोकर।",
                 imageResName = "choker"
@@ -208,7 +267,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 district = "Varanasi",
                 city = "Varanasi",
                 rate = 345.0,
-                packingSize = "10 kg",
+                packingSize = "बोरी",
                 date = todayStr,
                 timeUpdated = timeStr,
                 adminNoteEn = "Market rates stable. Special loader discount active for today.",
@@ -223,7 +282,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 district = "Varanasi",
                 city = "Varanasi",
                 rate = 1450.0,
-                packingSize = "50 kg",
+                packingSize = "बोरी",
                 date = todayStr,
                 timeUpdated = timeStr,
                 adminNoteEn = "Maida rates rose slightly due to increase in flour mill orders.",
@@ -238,7 +297,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 district = "Varanasi",
                 city = "Varanasi",
                 rate = 1520.0,
-                packingSize = "50 kg",
+                packingSize = "बोरी",
                 date = todayStr,
                 timeUpdated = timeStr,
                 adminNoteEn = "Premium Suji rates remain stable and steady.",
@@ -253,7 +312,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 district = "Varanasi",
                 city = "Varanasi",
                 rate = 1540.0,
-                packingSize = "50 kg",
+                packingSize = "बोरी",
                 date = todayStr,
                 timeUpdated = timeStr,
                 adminNoteEn = "Rava rates corrected down a bit. Buy now!",
@@ -268,7 +327,7 @@ class FmcgRepository(private val db: AppDatabase) {
                 district = "Varanasi",
                 city = "Varanasi",
                 rate = 680.0,
-                packingSize = "40 kg",
+                packingSize = "बोरी",
                 date = todayStr,
                 timeUpdated = timeStr,
                 adminNoteEn = "Choker rates stable with high availability.",
@@ -367,5 +426,226 @@ class FmcgRepository(private val db: AppDatabase) {
             actionEn = "System Initialized with default Rajshahi Brand FMCG Catalogue data.",
             actionHi = "सिस्टम डिफ़ॉल्ट राजशाही ब्रांड एफएमसीजी सूची डेटा के साथ प्रारंभ हुआ।"
         )
+
+        pushProductsToCloud()
+        pushRatesToCloud()
+        pushNoticesToCloud()
+        pushConfigToCloud()
+        pushUsersToCloud()
+    }
+
+    // --- CLOUD SYNC SYSTEM ---
+    private val bucketId = "VUEiRdiJHkkmGeYB4Zqwye"
+
+    private suspend fun pushToCloud(key: String, json: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val url = java.net.URL("https://kvdb.io/$bucketId/$key")
+            val conn = url.openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            conn.outputStream.use { os ->
+                os.write(json.toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            code == 200 || code == 201
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private suspend fun fetchFromCloud(key: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            val url = java.net.URL("https://kvdb.io/$bucketId/$key")
+            val conn = url.openConnection() as java.net.HttpURLConnection
+            conn.requestMethod = "GET"
+            val code = conn.responseCode
+            if (code == 200) {
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                response
+            } else {
+                conn.disconnect()
+                null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    // Specific Pushers
+    suspend fun pushRatesToCloud() {
+        try {
+            val rates = db.rateDao().getAllRatesAsList()
+            val listType = Types.newParameterizedType(List::class.java, DailyRateEntity::class.java)
+            val adapter = moshi.adapter<List<DailyRateEntity>>(listType)
+            val json = adapter.toJson(rates)
+            pushToCloud("rates", json)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun pushNoticesToCloud() {
+        try {
+            val notices = db.noticeDao().getAllNoticesAsList()
+            val listType = Types.newParameterizedType(List::class.java, NoticeEntity::class.java)
+            val adapter = moshi.adapter<List<NoticeEntity>>(listType)
+            val json = adapter.toJson(notices)
+            pushToCloud("notices", json)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun pushConfigToCloud() {
+        try {
+            val config = getCurrentConfig()
+            val adapter = moshi.adapter(AppConfigEntity::class.java)
+            val json = adapter.toJson(config)
+            pushToCloud("config", json)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun pushUsersToCloud() {
+        try {
+            val users = db.userDao().getAllUsers()
+            val listType = Types.newParameterizedType(List::class.java, RegisteredUserEntity::class.java)
+            val adapter = moshi.adapter<List<RegisteredUserEntity>>(listType)
+            val json = adapter.toJson(users)
+            pushToCloud("users", json)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    suspend fun pushProductsToCloud() {
+        try {
+            val products = db.productDao().getAllProductsAsList()
+            val listType = Types.newParameterizedType(List::class.java, ProductEntity::class.java)
+            val adapter = moshi.adapter<List<ProductEntity>>(listType)
+            val json = adapter.toJson(products)
+            pushToCloud("products", json)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // Specific Pullers
+    suspend fun pullRatesFromCloud(): Boolean {
+        val json = fetchFromCloud("rates") ?: return false
+        return try {
+            val listType = Types.newParameterizedType(List::class.java, DailyRateEntity::class.java)
+            val adapter = moshi.adapter<List<DailyRateEntity>>(listType)
+            val remote = adapter.fromJson(json) ?: return false
+            val local = db.rateDao().getAllRatesAsList()
+            if (remote != local) {
+                db.rateDao().deleteAllRates()
+                db.rateDao().insertRates(remote)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun pullNoticesFromCloud(): Boolean {
+        val json = fetchFromCloud("notices") ?: return false
+        return try {
+            val listType = Types.newParameterizedType(List::class.java, NoticeEntity::class.java)
+            val adapter = moshi.adapter<List<NoticeEntity>>(listType)
+            val remote = adapter.fromJson(json) ?: return false
+            val local = db.noticeDao().getAllNoticesAsList()
+            if (remote != local) {
+                db.noticeDao().deleteAllNotices()
+                remote.forEach { db.noticeDao().insertNotice(it) }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun pullConfigFromCloud(): Boolean {
+        val json = fetchFromCloud("config") ?: return false
+        return try {
+            val adapter = moshi.adapter(AppConfigEntity::class.java)
+            val remote = adapter.fromJson(json) ?: return false
+            val local = getCurrentConfig()
+            if (remote != local) {
+                db.configDao().insertConfig(remote)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun pullUsersFromCloud(): Boolean {
+        val json = fetchFromCloud("users") ?: return false
+        return try {
+            val listType = Types.newParameterizedType(List::class.java, RegisteredUserEntity::class.java)
+            val adapter = moshi.adapter<List<RegisteredUserEntity>>(listType)
+            val remote = adapter.fromJson(json) ?: return false
+            val local = db.userDao().getAllUsers()
+            if (remote != local) {
+                remote.forEach { db.userDao().insertUser(it) }
+                val remoteIds = remote.map { it.id }.toSet()
+                local.forEach {
+                    if (!remoteIds.contains(it.id)) {
+                        db.userDao().deleteUserById(it.id)
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    suspend fun pullProductsFromCloud(): Boolean {
+        val json = fetchFromCloud("products") ?: return false
+        return try {
+            val listType = Types.newParameterizedType(List::class.java, ProductEntity::class.java)
+            val adapter = moshi.adapter<List<ProductEntity>>(listType)
+            val remote = adapter.fromJson(json) ?: return false
+            val local = db.productDao().getAllProductsAsList()
+            if (remote != local) {
+                db.productDao().deleteAllProducts()
+                remote.forEach { db.productDao().insertProduct(it) }
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // Bidirectional/Push and pull master sync
+    suspend fun syncAllOnline() {
+        pullProductsFromCloud()
+        pullRatesFromCloud()
+        pullNoticesFromCloud()
+        pullConfigFromCloud()
+        pullUsersFromCloud()
     }
 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.util.Calendar
 
 sealed interface RateLookupState {
@@ -19,6 +20,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: FmcgRepository
 
+    private val prefs = application.getSharedPreferences("admin_prefs", android.content.Context.MODE_PRIVATE)
+
+    private val _isAdminLoggedIn = MutableStateFlow(prefs.getBoolean("is_admin_logged_in", false))
+    val isAdminLoggedIn: StateFlow<Boolean> = _isAdminLoggedIn.asStateFlow()
+
+    fun setAdminLoggedIn(loggedIn: Boolean) {
+        _isAdminLoggedIn.value = loggedIn
+        prefs.edit().putBoolean("is_admin_logged_in", loggedIn).apply()
+    }
+
     // Initialized states
     val allProducts: StateFlow<List<ProductEntity>>
     val allAds: StateFlow<List<AdEntity>>
@@ -28,6 +39,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val allDealers: StateFlow<List<DealerEntity>>
     val allNotices: StateFlow<List<NoticeEntity>>
     val allLogs: StateFlow<List<AdminLogEntity>>
+    val allRegisteredUsers: StateFlow<List<RegisteredUserEntity>>
 
     private val _appConfig = MutableStateFlow(AppConfigEntity())
     val appConfig: StateFlow<AppConfigEntity> = _appConfig.asStateFlow()
@@ -36,10 +48,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val rateLookup: StateFlow<RateLookupState> = _rateLookup.asStateFlow()
 
     // Interactive Selection helpers for user Today's Rate flow
-    private val _selectedState = MutableStateFlow("")
+    private val _selectedState = MutableStateFlow("Uttar Pradesh")
     val selectedState = _selectedState.asStateFlow()
 
-    private val _selectedDistrict = MutableStateFlow("")
+    private val _selectedDistrict = MutableStateFlow("Varanasi")
     val selectedDistrict = _selectedDistrict.asStateFlow()
 
     private val _selectedCity = MutableStateFlow("")
@@ -63,6 +75,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         allDealers = repository.allDealers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
         allNotices = repository.allNotices.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
         allLogs = repository.allLogs.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        allRegisteredUsers = repository.allRegisteredUsers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
         // Collect config changes
         viewModelScope.launch {
@@ -85,6 +98,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (emptyCheck.isNullOrEmpty()) {
                 repository.resetToDefaultData()
                 repository.addLog("Auto seed database completed.", "ऑटो-सीड डेटाबेस पूर्ण हुआ।")
+            }
+        }
+
+        // Continuous network synchronization polling
+        viewModelScope.launch {
+            while (true) {
+                try {
+                    repository.syncAllOnline()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                delay(8000)
             }
         }
     }
@@ -297,7 +322,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addRate(productId: Int, state: String, district: String, city: String, rate: Double, size: String, noteEn: String, noteHi: String, status: String, diff: String, isForRate: Boolean = false) {
+    fun addRate(productId: Int, state: String, district: String, city: String, rate: Double, size: String, noteEn: String, noteHi: String, status: String, diff: String, isForRate: Boolean = false, ratePassword: String = "") {
         viewModelScope.launch {
             val r = DailyRateEntity(
                 productId = productId,
@@ -313,7 +338,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 priceStatus = if (diff.startsWith("+")) "Up" else if (diff.startsWith("-")) "Down" else "Stable",
                 rateDifference = diff,
                 status = status,
-                isForRate = isForRate
+                isForRate = isForRate,
+                ratePassword = ratePassword
             )
             repository.addRate(r)
             repository.addLog("Added product daily rate to $city", "शहर $city के लिए नया उत्पाद मूल्य जोड़ा गया")
@@ -425,10 +451,112 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 district = dist,
                 city = city,
                 address = addr,
-                status = "Pending"
+                status = "Approved"
             )
             repository.registerDealer(reg)
             onFinished()
+        }
+    }
+
+    // New Client Authentication, Session Management, User Control & Custom Branding Panel APIs
+    fun registerAndLoginClient(name: String, phone: String, shopType: String, preferredLang: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        viewModelScope.launch {
+            val existing = repository.getUserByPhone(phone)
+            if (existing != null && existing.isBlocked) {
+                onError(if (preferredLang == "hi") "आपका नंबर ब्लॉक कर दिया गया है। कृपया एडमिन से संपर्क करें।" else "Your phone number has been blocked. Please contact admin support.")
+                return@launch
+            }
+
+            val newUser = RegisteredUserEntity(
+                id = existing?.id ?: 0,
+                name = name,
+                phone = phone,
+                shopType = shopType,
+                loginTime = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
+                isBlocked = existing?.isBlocked ?: false,
+                preferredLang = preferredLang
+            )
+            repository.insertOrUpdateUser(newUser)
+
+            // Save in current session we write to local config database row
+            val config = repository.getCurrentConfig()
+            repository.updateConfig(config.copy(
+                clientName = name,
+                clientPhone = phone,
+                clientShopType = shopType,
+                isClientLoggedIn = true,
+                currentLang = preferredLang
+            ))
+
+            onSuccess()
+        }
+    }
+
+    fun logoutClient() {
+        viewModelScope.launch {
+            val config = repository.getCurrentConfig()
+            repository.updateConfig(config.copy(
+                clientName = "",
+                clientPhone = "",
+                clientShopType = "",
+                isClientLoggedIn = false
+            ))
+        }
+    }
+
+    fun toggleUserBlock(user: RegisteredUserEntity) {
+        viewModelScope.launch {
+            val updated = user.copy(isBlocked = !user.isBlocked)
+            repository.insertOrUpdateUser(updated)
+            
+            repository.addLog(
+                actionEn = "Toggled block status of user ${user.name} to ${updated.isBlocked}",
+                actionHi = "उपयोगकर्ता ${user.name} का ब्लॉक स्टेटस बदलकर ${updated.isBlocked} किया गया"
+            )
+
+            // If it's the currently logged-in user on this client, clear their active state
+            val config = repository.getCurrentConfig()
+            if (config.clientPhone == user.phone && updated.isBlocked) {
+                repository.updateConfig(config.copy(
+                    isClientLoggedIn = false,
+                    clientName = "",
+                    clientPhone = "",
+                    clientShopType = ""
+                ))
+            }
+        }
+    }
+
+    fun deleteUser(user: RegisteredUserEntity) {
+        viewModelScope.launch {
+            repository.deleteUserById(user.id)
+            repository.addLog(
+                actionEn = "Deleted registration record of ${user.name}",
+                actionHi = "${user.name} का लॉगिन रिकॉर्ड हटाया गया"
+            )
+        }
+    }
+
+    fun updateLogoUrls(appLogo: String, productLogo: String, companyLogo: String) {
+        viewModelScope.launch {
+            val config = repository.getCurrentConfig()
+            repository.updateConfig(config.copy(
+                appLogoUrl = appLogo,
+                productDefaultLogoUrl = productLogo,
+                companyLogoUrl = companyLogo,
+                customLogoUrl = companyLogo
+            ))
+            repository.addLog(
+                actionEn = "Branding and logo configurations updated",
+                actionHi = "ब्रांडिंग और लोगो विवरण अपडेट किया गया"
+            )
+        }
+    }
+
+    fun setLanguage(lang: String) {
+        viewModelScope.launch {
+            val current = _appConfig.value
+            repository.updateConfig(current.copy(currentLang = lang))
         }
     }
 }

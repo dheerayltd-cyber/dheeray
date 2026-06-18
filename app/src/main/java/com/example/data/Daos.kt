@@ -8,6 +8,9 @@ interface ProductDao {
     @Query("SELECT * FROM products ORDER BY id ASC")
     fun getAllProducts(): Flow<List<ProductEntity>>
 
+    @Query("SELECT * FROM products ORDER BY id ASC")
+    suspend fun getAllProductsAsList(): List<ProductEntity>
+
     @Query("SELECT * FROM products WHERE id = :id")
     suspend fun getProductById(id: Int): ProductEntity?
 
@@ -46,6 +49,9 @@ interface AdDao {
 interface RateDao {
     @Query("SELECT * FROM daily_rates ORDER BY date DESC, timeUpdated DESC")
     fun getAllRates(): Flow<List<DailyRateEntity>>
+
+    @Query("SELECT * FROM daily_rates ORDER BY date DESC, timeUpdated DESC")
+    suspend fun getAllRatesAsList(): List<DailyRateEntity>
 
     @Query("SELECT * FROM daily_rates WHERE state = :state AND district = :district AND city = :city AND status = 'Active'")
     suspend fun getTodayRateForLocation(state: String, district: String, city: String): List<DailyRateEntity>
@@ -125,6 +131,9 @@ interface NoticeDao {
     @Query("SELECT * FROM notices ORDER BY id DESC")
     fun getAllNotices(): Flow<List<NoticeEntity>>
 
+    @Query("SELECT * FROM notices ORDER BY id DESC")
+    suspend fun getAllNoticesAsList(): List<NoticeEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotice(notice: NoticeEntity)
 
@@ -160,4 +169,25 @@ interface ConfigDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertConfig(config: AppConfigEntity)
+}
+
+@Dao
+interface UserDao {
+    @Query("SELECT * FROM registered_users ORDER BY id DESC")
+    fun getAllUsersFlow(): Flow<List<RegisteredUserEntity>>
+
+    @Query("SELECT * FROM registered_users")
+    suspend fun getAllUsers(): List<RegisteredUserEntity>
+
+    @Query("SELECT * FROM registered_users WHERE phone = :phone LIMIT 1")
+    suspend fun getUserByPhone(phone: String): RegisteredUserEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUser(user: RegisteredUserEntity)
+
+    @Update
+    suspend fun updateUser(user: RegisteredUserEntity)
+
+    @Query("DELETE FROM registered_users WHERE id = :id")
+    suspend fun deleteUserById(id: Int)
 }

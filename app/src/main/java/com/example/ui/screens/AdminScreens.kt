@@ -23,10 +23,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import com.example.data.*
 import com.example.ui.AppViewModel
 import com.example.ui.components.*
@@ -37,12 +42,11 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
     val configByDb = viewModel.appConfig.collectAsState().value
     val isHindi = configByDb.currentLang == "hi"
 
-    val dealers by viewModel.allDealers.collectAsState()
     val products by viewModel.allProducts.collectAsState()
     val rates by viewModel.allRates.collectAsState()
-    val codes by viewModel.allLocationCodes.collectAsState()
     val notices by viewModel.allNotices.collectAsState()
     val logs by viewModel.allLogs.collectAsState()
+    val registeredUsers by viewModel.allRegisteredUsers.collectAsState()
 
     var activeSubScreen by remember { mutableStateOf("menu") }
 
@@ -51,7 +55,6 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
     // Modal forms active states
     var showAddProductDialog by remember { mutableStateOf(false) }
     var showAddRateDialog by remember { mutableStateOf(false) }
-    var showAddCodeDialog by remember { mutableStateOf(false) }
     var showAddNoticeDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -87,17 +90,32 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
                 )
             }
             if (activeSubScreen == "menu") {
-                Button(
-                    onClick = {
-                        viewModel.resetToDefaults()
-                        Toast.makeText(context, "Database refreshed with default FMCG catalog", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldSecondary),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Text("RESET DB", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = {
+                            viewModel.setAdminLoggedIn(false)
+                            onBackClick()
+                            Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("LOGOUT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.resetToDefaults()
+                            Toast.makeText(context, "Database refreshed with default FMCG catalog", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldSecondary),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("RESET DB", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
                 }
             }
         }
@@ -105,11 +123,11 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
         when (activeSubScreen) {
             "rates" -> RatesPanelScreen(viewModel, onAddNewClick = { showAddRateDialog = true })
             "products" -> ProductsPanelScreen(viewModel, onAddNewClick = { showAddProductDialog = true })
-            "dealers" -> DealersPanelScreen(viewModel)
-            "codes" -> CodePanelScreen(viewModel, onAddNewClick = { showAddCodeDialog = true })
             "notices" -> NoticesPanelScreen(viewModel, onAddNewClick = { showAddNoticeDialog = true })
             "logs" -> LogsPanelScreen(viewModel)
             "credentials" -> AdminCredentialsScreen(viewModel, onBack = { activeSubScreen = "menu" })
+            "customers" -> AdminCustomersPanelScreen(viewModel)
+            "logos" -> AdminLogosPanelScreen(viewModel)
             else -> {
                 // Dashboard Menu Hub
                 LazyColumn(
@@ -121,12 +139,12 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
                     // Quick Stats strip
                     item {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            StatCard(modifier = Modifier.weight(1f), title = "Total Dealers", count = dealers.size.toString(), color = Color(0xFF3498DB))
                             StatCard(modifier = Modifier.weight(1f), title = "Active Products", count = products.size.toString(), color = Color(0xFF2E4053))
                             StatCard(modifier = Modifier.weight(1f), title = "Active Rates", count = rates.filter { it.status == "Active" }.size.toString(), color = Color(0xFF27AE60))
+                            StatCard(modifier = Modifier.weight(1f), title = "Customers", count = registeredUsers.size.toString(), color = Color(0xFF2980B9))
                         }
                     }
 
@@ -186,9 +204,9 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             AdminHubLauncherRow(Icons.Default.CurrencyRupee, "Manage Today's Rates", "Add, edit, publish daily rate sheets", Color(0xFF27AE60)) { activeSubScreen = "rates" }
+                            AdminHubLauncherRow(Icons.Default.People, "Manage Logged-in Customers", "View, filter and block/unblock customers", Color(0xFF2980B9)) { activeSubScreen = "customers" }
+                            AdminHubLauncherRow(Icons.Default.Palette, "Manage Logos & Brand Assets", "Modify application icon, product graphics and branding", Color(0xFFD35400)) { activeSubScreen = "logos" }
                             AdminHubLauncherRow(Icons.Default.Inventory2, "Manage Product Catalog", "Control Atta, Maida, Suji, Rava products details", Color(0xFFC62828)) { activeSubScreen = "products" }
-                            AdminHubLauncherRow(Icons.Default.Group, "Authorized Dealers Approval", "Approve or reject new merchant requests", Color(0xFF1F618D)) { activeSubScreen = "dealers" }
-                            AdminHubLauncherRow(Icons.Default.Key, "Access Codes & Location Management", "Generate district/city access codes", Color(0xFFD4AC0D)) { activeSubScreen = "codes" }
                             AdminHubLauncherRow(Icons.Default.ContactMail, "Sent Broadcast Notices", "Send notifications and scheme reminders", Color(0xFF8E44AD)) { activeSubScreen = "notices" }
                             AdminHubLauncherRow(Icons.Default.Assignment, "Activity Logs & Operations History", "Check secure chronological audit data", Color(0xFF7F8C8D)) { activeSubScreen = "logs" }
                             AdminHubLauncherRow(Icons.Default.AdminPanelSettings, "Change Admin Credentials", "Update secure Admin ID and login passcode", Color(0xFFE67E22)) { activeSubScreen = "credentials" }
@@ -205,9 +223,6 @@ fun AdminMainDashboard(viewModel: AppViewModel, onBackClick: () -> Unit) {
     }
     if (showAddRateDialog) {
         AdminAddRateDialog(viewModel, onDismiss = { showAddRateDialog = false })
-    }
-    if (showAddCodeDialog) {
-        AdminAddCodeDialog(viewModel, onDismiss = { showAddCodeDialog = false })
     }
     if (showAddNoticeDialog) {
         AdminAddNoticeDialog(viewModel, onDismiss = { showAddNoticeDialog = false })
@@ -318,7 +333,7 @@ fun RatesPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
                                 if (rate.isForRate) {
                                     Text(text = "GLOBAL FOR RATE (All States & Districts)", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = RoyalRedPrimary)
                                 } else {
-                                    Text(text = "${rate.state} -> ${rate.district} -> ${rate.city}", fontSize = 11.sp, color = Color.Gray)
+                                    Text(text = "${rate.state} -> ${rate.district}", fontSize = 11.sp, color = Color.Gray)
                                 }
                                 Text(text = "Pack: ${rate.packingSize} | Date: ${rate.date}", fontSize = 11.sp, color = Color.DarkGray)
                                 Text(text = "Status: ${rate.status.uppercase()}", color = if (rate.status == "Active") Color(0xFF27AE60) else Color.Gray, fontWeight = FontWeight.Bold, fontSize = 10.sp)
@@ -341,6 +356,7 @@ fun RatesPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
 @Composable
 fun ProductsPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
     val products by viewModel.allProducts.collectAsState()
+    var editingProduct by remember { mutableStateOf<com.example.data.ProductEntity?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(
@@ -365,7 +381,10 @@ fun ProductsPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(products) { prod ->
                 Card(
-                    modifier = Modifier.fillMaxWidth().shadow(1.dp, RoundedCornerShape(12.dp)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { editingProduct = prod }
+                        .shadow(1.dp, RoundedCornerShape(12.dp)),
                     colors = CardDefaults.cardColors(containerColor = Color.White)
                 ) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -374,6 +393,7 @@ fun ProductsPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = prod.nameEn, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(text = "Sizes: ${prod.packingSizes}", fontSize = 11.sp, color = Color.Gray)
+                            Text(text = "Tap to Edit Product Details / Image", fontSize = 10.sp, color = Color(0xFFC62828), fontWeight = FontWeight.Medium)
                         }
                         IconButton(onClick = { viewModel.deleteProduct(prod.id, prod.nameEn) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Red)
@@ -382,6 +402,10 @@ fun ProductsPanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
                 }
             }
         }
+    }
+
+    editingProduct?.let { prod ->
+        AdminEditProductDialog(product = prod, viewModel = viewModel, onDismiss = { editingProduct = null })
     }
 }
 
@@ -572,11 +596,11 @@ fun CodePanelScreen(viewModel: AppViewModel, onAddNewClick: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text(text = "City: ${code.city}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(text = "${code.state} -> ${code.district}", fontSize = 11.sp, color = Color.Gray)
+                            Text(text = "District Code: ${code.district}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(text = "State: ${code.state}", fontSize = 11.sp, color = Color.Gray)
                             Text(text = "Access Code: ${code.accessCode}", fontWeight = FontWeight.Black, color = RoyalRedPrimary, fontSize = 14.sp)
                         }
-                        IconButton(onClick = { viewModel.deleteCode(code.id, code.city) }) {
+                        IconButton(onClick = { viewModel.deleteCode(code.id, code.district) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Red)
                         }
                     }
@@ -675,6 +699,24 @@ fun LogsPanelScreen(viewModel: AppViewModel) {
     }
 }
 
+// Helper to copy selected Uri to app-internal persistent file storage
+fun copyUriToLocalFile(context: android.content.Context, uri: android.net.Uri, fileName: String): String? {
+    return try {
+        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+        val targetDir = java.io.File(context.filesDir, "product_images").apply {
+            if (!exists()) mkdirs()
+        }
+        val file = java.io.File(targetDir, fileName)
+        file.outputStream().use { outputStream ->
+            inputStream.use { it.copyTo(outputStream) }
+        }
+        file.absolutePath
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+
 // Modal Dialog 1: Add product form
 @Composable
 fun AdminAddProductDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
@@ -682,10 +724,28 @@ fun AdminAddProductDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
     var nameHi by remember { mutableStateOf("") }
     var descEn by remember { mutableStateOf("") }
     var descHi by remember { mutableStateOf("") }
-    var sizes by remember { mutableStateOf("") }
+    var sizes by remember { mutableStateOf("बोरी") }
     var qualEn by remember { mutableStateOf("") }
     var qualHi by remember { mutableStateOf("") }
     var imgKey by remember { mutableStateOf("atta") }
+    var customImageUrl by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val imagePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            val extension = context.contentResolver.getType(uri)?.split("/")?.lastOrNull() ?: "jpg"
+            val fileName = "prod_${System.currentTimeMillis()}.$extension"
+            val localPath = copyUriToLocalFile(context, uri, fileName)
+            if (localPath != null) {
+                customImageUrl = localPath
+                Toast.makeText(context, "Image selected successfully!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Failed to load image.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -703,11 +763,167 @@ fun AdminAddProductDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
                 OutlinedTextField(value = nameHi, onValueChange = { nameHi = it }, label = { Text("उत्पाद नाम (HI)") })
                 OutlinedTextField(value = descEn, onValueChange = { descEn = it }, label = { Text("Description (EN)") })
                 OutlinedTextField(value = descHi, onValueChange = { descHi = it }, label = { Text("विवरण (HI)") })
-                OutlinedTextField(value = sizes, onValueChange = { sizes = it }, label = { Text("Packing sizes (e.g. 10 kg, 50 kg)") })
+                OutlinedTextField(value = sizes, onValueChange = { sizes = it }, label = { Text("Packing details (e.g. बोरी)") })
                 OutlinedTextField(value = qualEn, onValueChange = { qualEn = it }, label = { Text("Quality info (EN)") })
                 OutlinedTextField(value = qualHi, onValueChange = { qualHi = it }, label = { Text("गुणवत्ता विवरण (HI)") })
+                
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Product Custom Image (गैलरी से उत्पाद का फोटो)", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = DarkGreyText)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(115.dp)
+                        .clickable { imagePickerLauncher.launch("image/*") },
+                    colors = CardDefaults.cardColors(containerColor = SoftWhiteBackground),
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (customImageUrl.trim().isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ProductGraphic(imageResName = customImageUrl, modifier = Modifier.size(75.dp))
+                                Column {
+                                    Text("Image Selected!", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PriceUpGreen)
+                                    Text("Click here to change photos", fontSize = 10.sp, color = Color.Gray)
+                                }
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = "Add Icon", tint = RoyalRedPrimary, modifier = Modifier.size(32.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("SELECT IMAGE FROM GALLERY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RoyalRedPrimary)
+                                Text("गैलरी या फ़ाइल से फोटो सिलेक्ट करें (4K)", fontSize = 9.sp, color = Color.Gray)
+                            }
+                        }
+                    }
+                }
 
-                Text("Icon Type", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Or Select template icon preset type if no photo is chosen:", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("atta", "maida", "suji", "rava", "choker").forEach { tag ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (imgKey == tag && customImageUrl.isEmpty()) GoldSecondary else SoftWhiteBackground)
+                                .clickable { 
+                                    imgKey = tag
+                                    customImageUrl = "" // Reset custom image if preset selected
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(tag, fontSize = 10.sp)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        val finalImg = if (customImageUrl.trim().isNotEmpty()) customImageUrl.trim() else imgKey
+                        viewModel.addProduct(nameEn, nameHi, descEn, descHi, sizes, qualEn, qualHi, finalImg)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary)
+                ) {
+                    Text("SAVE PRODUCT")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminEditProductDialog(product: com.example.data.ProductEntity, viewModel: AppViewModel, onDismiss: () -> Unit) {
+    var nameEn by remember { mutableStateOf(product.nameEn) }
+    var nameHi by remember { mutableStateOf(product.nameHi) }
+    var descEn by remember { mutableStateOf(product.descEn) }
+    var descHi by remember { mutableStateOf(product.descHi) }
+    var sizes by remember { mutableStateOf(product.packingSizes) }
+    var qualEn by remember { mutableStateOf(product.qualityEn) }
+    var qualHi by remember { mutableStateOf(product.qualityHi) }
+    var imgKey by remember { mutableStateOf(product.imageResName) }
+
+    val context = LocalContext.current
+    val imagePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri: android.net.Uri? ->
+        if (uri != null) {
+            val extension = context.contentResolver.getType(uri)?.split("/")?.lastOrNull() ?: "jpg"
+            val fileName = "prod_${System.currentTimeMillis()}.$extension"
+            val localPath = copyUriToLocalFile(context, uri, fileName)
+            if (localPath != null) {
+                imgKey = localPath
+                Toast.makeText(context, "Image selected successfully!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Failed to load image.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(8.dp).shadow(12.dp, RoundedCornerShape(16.dp)),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Edit Brand Product Details", fontWeight = FontWeight.Black, fontSize = 16.sp, color = RoyalRedPrimary)
+
+                OutlinedTextField(value = nameEn, onValueChange = { nameEn = it }, label = { Text("Product name (EN)") })
+                OutlinedTextField(value = nameHi, onValueChange = { nameHi = it }, label = { Text("उत्पाद नाम (HI)") })
+                OutlinedTextField(value = descEn, onValueChange = { descEn = it }, label = { Text("Description (EN)") })
+                OutlinedTextField(value = descHi, onValueChange = { descHi = it }, label = { Text("विवरण (HI)") })
+                OutlinedTextField(value = sizes, onValueChange = { sizes = it }, label = { Text("Packing details (e.g. बोरी)") })
+                OutlinedTextField(value = qualEn, onValueChange = { qualEn = it }, label = { Text("Quality info (EN)") })
+                OutlinedTextField(value = qualHi, onValueChange = { qualHi = it }, label = { Text("गुणवत्ता विवरण (HI)") })
+                
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Product Custom Image (गैलरी से उत्पाद का फोटो)", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = DarkGreyText)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(115.dp)
+                        .clickable { imagePickerLauncher.launch("image/*") },
+                    colors = CardDefaults.cardColors(containerColor = SoftWhiteBackground),
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val isCustomSelected = imgKey.startsWith("/") || imgKey.contains("://")
+                        if (isCustomSelected) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ProductGraphic(imageResName = imgKey, modifier = Modifier.size(75.dp))
+                                Column {
+                                    Text("Image Selected!", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PriceUpGreen)
+                                    Text("Click here to change photos", fontSize = 10.sp, color = Color.Gray)
+                                }
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = "Add Icon", tint = RoyalRedPrimary, modifier = Modifier.size(32.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("SELECT IMAGE FROM GALLERY", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RoyalRedPrimary)
+                                Text("गैलरी या फ़ाइल से फोटो सिलेक्ट करें (4K)", fontSize = 9.sp, color = Color.Gray)
+                            }
+                        }
+                    }
+                }
+
+                Text("Or Select template preset key design:", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.Gray)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("atta", "maida", "suji", "rava", "choker").forEach { tag ->
                         Box(
@@ -727,147 +943,241 @@ fun AdminAddProductDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
 
                 Button(
                     onClick = {
-                        viewModel.addProduct(nameEn, nameHi, descEn, descHi, sizes, qualEn, qualHi, imgKey)
+                        viewModel.updateProduct(
+                            product.copy(
+                                nameEn = nameEn,
+                                nameHi = nameHi,
+                                descEn = descEn,
+                                descHi = descHi,
+                                packingSizes = sizes,
+                                qualityEn = qualEn,
+                                qualityHi = qualHi,
+                                imageResName = imgKey.trim()
+                            )
+                        )
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary)
                 ) {
-                    Text("SAVE PRODUCT")
+                    Text("UPDATE PRODUCT")
                 }
             }
         }
     }
 }
-
-// Modal Dialog 2: Add rate form
 @Composable
 fun AdminAddRateDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
     val products by viewModel.allProducts.collectAsState()
-    val codes by viewModel.allLocationCodes.collectAsState()
+    val rates by viewModel.allRates.collectAsState()
 
-    var selectedProdId by remember { mutableStateOf(products.firstOrNull()?.id ?: 1) }
-    var selectedCityIdx by remember { mutableStateOf(0) }
-    var rateInput by remember { mutableStateOf("") }
-    var sizeInput by remember { mutableStateOf("") }
-    var noteEn by remember { mutableStateOf("") }
-    var noteHi by remember { mutableStateOf("") }
-    var statusInput by remember { mutableStateOf("Active") }
-    var differenceInput by remember { mutableStateOf("0") }
-    var isForRate by remember { mutableStateOf(false) }
+    var stateInput by remember { mutableStateOf("Uttar Pradesh") }
+    var districtInput by remember { mutableStateOf("Varanasi") }
+    var isGlobalFor by remember { mutableStateOf(false) }
+    var passwordInput by remember { mutableStateOf("") }
+
+    // Map to hold rate values for each product
+    var rateMap by remember { mutableStateOf(mapOf<Int, String>()) }
+
+    // Fetch and pre-populate rates whenever State, District, isGlobalFor, or rates list updates!
+    LaunchedEffect(stateInput, districtInput, isGlobalFor, rates) {
+        val targetState = if (isGlobalFor) "FOR" else stateInput
+        val targetDistrict = if (isGlobalFor) "FOR" else districtInput
+
+        val filteredRates = rates.filter {
+            it.state.trim().equals(targetState.trim(), ignoreCase = true) &&
+            it.district.trim().equals(targetDistrict.trim(), ignoreCase = true)
+        }
+        val newMap = products.associate { p ->
+            val lastRate = filteredRates.filter { it.productId == p.id }.maxByOrNull { it.id }
+            p.id to (lastRate?.rate?.toInt()?.toString() ?: "")
+        }
+        rateMap = newMap
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
-            modifier = Modifier.fillMaxWidth().padding(8.dp).shadow(12.dp, RoundedCornerShape(16.dp)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .shadow(16.dp, RoundedCornerShape(16.dp)),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             shape = RoundedCornerShape(16.dp)
         ) {
             Column(
-                modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Publish Daily Rate Sheet", fontWeight = FontWeight.Black, fontSize = 16.sp, color = RoyalRedPrimary)
+                Text(
+                    text = "Publish All Rates (एक साथ भाव लोड करें)",
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp,
+                    color = RoyalRedPrimary
+                )
 
                 if (products.isEmpty()) {
-                    Text("Please configure products first before publishing rates.", color = Color.Red)
-                } else if (!isForRate && codes.isEmpty()) {
-                    Text("Please configure locations first or publish a Global FOR rate.", color = Color.Red)
+                    Text("Please configure products first.", color = Color.Red, fontSize = 12.sp)
                 } else {
-                    Text("Select Rate Style", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    // Type selector
+                    Text("Select Style (शैली चुनें)", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = DarkGreyText)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("State/District Wise", "Global FOR").forEach { type ->
-                            val selected = if (type == "Global FOR") isForRate else !isForRate
+                        listOf("District Wise", "Global FOR").forEach { style ->
+                            val selected = if (style == "Global FOR") isGlobalFor else !isGlobalFor
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (selected) GoldSecondary else SoftWhiteBackground)
-                                    .clickable { isForRate = (type == "Global FOR") }
+                                    .clickable { isGlobalFor = (style == "Global FOR") }
                                     .padding(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text(type, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(style, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
 
-                    Text("Select Product", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        products.forEach { p ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selectedProdId == p.id) GoldSecondary else SoftWhiteBackground)
-                                    .clickable { selectedProdId = p.id; sizeInput = p.packingSizes.split(",").firstOrNull()?.trim() ?: "" }
-                                    .padding(8.dp)
-                            ) {
-                                Text(p.nameEn, fontSize = 11.sp)
-                            }
-                        }
-                    }
+                    if (!isGlobalFor) {
+                        // 1. STATE SELECTOR
+                        com.example.ui.components.OrnateDropdownSelector(
+                            label = "राज्य (State)",
+                            selectedValue = stateInput,
+                            options = com.example.ui.components.IndiaStatesAndDistricts.keys.toList().sorted(),
+                            onValueChange = {
+                                stateInput = it
+                                districtInput = ""
+                            },
+                            placeholder = "Select State"
+                        )
 
-                    if (!isForRate) {
-                        Text("Select Target Area", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            codes.forEachIndexed { idx, ld ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (selectedCityIdx == idx) GoldSecondary else SoftWhiteBackground)
-                                        .clickable { selectedCityIdx = idx }
-                                        .padding(8.dp)
-                                ) {
-                                    Text(ld.city, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    val loc = codes.getOrNull(selectedCityIdx) ?: codes.firstOrNull()
-
-                    OutlinedTextField(value = rateInput, onValueChange = { rateInput = it }, label = { Text("Today's Price (₹)") })
-                    OutlinedTextField(value = sizeInput, onValueChange = { sizeInput = it }, label = { Text("Apply to pack size (e.g. 50 kg)") })
-                    OutlinedTextField(value = differenceInput, onValueChange = { differenceInput = it }, label = { Text("Difference (e.g. +₹10, -₹5, 0)") })
-                    OutlinedTextField(value = noteEn, onValueChange = { noteEn = it }, label = { Text("Admin Note (EN)") })
-                    OutlinedTextField(value = noteHi, onValueChange = { noteHi = it }, label = { Text("व्यवस्थापक टिप्पणी (HI)") })
-
-                    Text("Publish Status", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Active", "Draft").forEach { st ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (statusInput == st) GoldSecondary else SoftWhiteBackground)
-                                    .clickable { statusInput = st }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text(st, fontSize = 12.sp)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = {
-                            viewModel.addRate(
-                                productId = selectedProdId,
-                                state = if (isForRate) "FOR" else (loc?.state ?: "FOR"),
-                                district = if (isForRate) "FOR" else (loc?.district ?: "FOR"),
-                                city = if (isForRate) "FOR" else (loc?.city ?: "FOR"),
-                                rate = rateInput.toDoubleOrNull() ?: 0.0,
-                                size = sizeInput,
-                                noteEn = noteEn,
-                                noteHi = noteHi,
-                                status = statusInput,
-                                diff = differenceInput,
-                                isForRate = isForRate
+                        // 2. DISTRICT SELECTOR
+                        if (stateInput.isNotEmpty()) {
+                            com.example.ui.components.OrnateDropdownSelector(
+                                label = "जिला (District)",
+                                selectedValue = districtInput,
+                                options = com.example.ui.components.IndiaStatesAndDistricts[stateInput] ?: emptyList(),
+                                onValueChange = { districtInput = it },
+                                placeholder = "Select District"
                             )
-                            onDismiss()
-                        },
-                        enabled = rateInput.isNotEmpty() && sizeInput.isNotEmpty() && (isForRate || loc != null),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary)
-                    ) {
-                        Text("PUBLISH PRICE")
+                        }
+                    }
+
+                    if (isGlobalFor || (stateInput.isNotEmpty() && districtInput.isNotEmpty())) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "WhatsApp Style Pricing Sheet (सभी भाव एक साथ लिखें):",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = Color.Gray
+                        )
+
+                        products.forEach { p ->
+                            val previousRateEntity = rates.filter {
+                                val targetState = if (isGlobalFor) "FOR" else stateInput
+                                val targetDistrict = if (isGlobalFor) "FOR" else districtInput
+                                it.state.trim().equals(targetState.trim(), ignoreCase = true) &&
+                                it.district.trim().equals(targetDistrict.trim(), ignoreCase = true) &&
+                                it.productId == p.id
+                            }.maxByOrNull { it.id }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(SoftWhiteBackground, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    ProductGraphic(imageResName = p.imageResName, modifier = Modifier.size(36.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(p.nameHi, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = DarkGreyText)
+                                        Text(p.nameEn, fontSize = 11.sp, color = Color.Gray)
+                                        if (previousRateEntity != null) {
+                                            Text(
+                                                text = "Last Price: ₹${previousRateEntity.rate.toInt()}",
+                                                fontSize = 11.sp,
+                                                color = RoyalRedPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = rateMap[p.id] ?: "",
+                                    onValueChange = { newValue ->
+                                        rateMap = rateMap + (p.id to newValue)
+                                    },
+                                    placeholder = { Text("₹ भाव") },
+                                    label = { Text("भाव") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.width(96.dp).height(50.dp),
+                                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                    singleLine = true
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            label = { Text("Daily Password / आज का पासवर्ड (Optional)") },
+                            placeholder = { Text("E.g. UP100") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 14.sp)
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Button(
+                            onClick = {
+                                val targetState = if (isGlobalFor) "FOR" else stateInput
+                                val targetDistrict = if (isGlobalFor) "FOR" else districtInput
+
+                                products.forEach { p ->
+                                    val rateVal = rateMap[p.id]?.toDoubleOrNull()
+                                    if (rateVal != null && rateVal > 0) {
+                                        // Auto-calculate difference compared to last rate
+                                        val prevRateEntity = rates.filter {
+                                            it.state.trim().equals(targetState.trim(), ignoreCase = true) &&
+                                            it.district.trim().equals(targetDistrict.trim(), ignoreCase = true) &&
+                                            it.productId == p.id
+                                        }.maxByOrNull { it.id }
+
+                                        val prevVal = prevRateEntity?.rate ?: 0.0
+                                        val diffVal = rateVal - prevVal
+                                        val diffStr = if (prevRateEntity == null) "0" else {
+                                            if (diffVal > 0) "+₹${diffVal.toInt()}" else if (diffVal < 0) "-₹${kotlin.math.abs(diffVal).toInt()}" else "0"
+                                        }
+
+                                        viewModel.addRate(
+                                            productId = p.id,
+                                            state = targetState,
+                                            district = targetDistrict,
+                                            city = targetDistrict, // Simple city equal to district name
+                                            rate = rateVal,
+                                            size = p.packingSizes.split(",").firstOrNull()?.trim() ?: "बोरी",
+                                            noteEn = "",
+                                            noteHi = "",
+                                            status = "Active",
+                                            diff = diffStr,
+                                            isForRate = isGlobalFor,
+                                            ratePassword = passwordInput
+                                        )
+                                    }
+                                }
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("PUBLISH ALL PRICING (एक साथ भाव लोड करें)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -895,9 +1205,32 @@ fun AdminAddCodeDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
             ) {
                 Text("Generate Area Access Code", fontWeight = FontWeight.Black, fontSize = 16.sp, color = RoyalRedPrimary)
 
-                OutlinedTextField(value = state, onValueChange = { state = it }, label = { Text("State Name (e.g. Bihar)") })
-                OutlinedTextField(value = district, onValueChange = { district = it }, label = { Text("District Name") })
-                OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("City Name") })
+                com.example.ui.components.OrnateDropdownSelector(
+                    label = "State Name",
+                    selectedValue = state,
+                    options = com.example.ui.components.IndiaStatesAndDistricts.keys.toList().sorted(),
+                    onValueChange = {
+                        state = it
+                        district = ""
+                        city = ""
+                    },
+                    placeholder = "Select Indian State"
+                )
+
+                if (state.isNotEmpty()) {
+                    com.example.ui.components.OrnateDropdownSelector(
+                        label = "District Name",
+                        selectedValue = district,
+                        options = com.example.ui.components.IndiaStatesAndDistricts[state] ?: emptyList(),
+                        onValueChange = {
+                            district = it
+                            city = it // default city name to district name for user convenience
+                        },
+                        placeholder = "Select District"
+                    )
+                }
+
+
                 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1227,6 +1560,280 @@ fun AdminCredentialsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                     Text(if (isHindi) "सहेजें" else "Save Changes")
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun AdminCustomersPanelScreen(viewModel: AppViewModel) {
+    val users by viewModel.allRegisteredUsers.collectAsState()
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("Registered Customers", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkGreyText)
+                Text("${users.size} total customer devices active", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+
+        if (users.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No customer logins registered yet.", color = Color.Gray, fontSize = 12.sp)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(users.size) { idx ->
+                    val user = users[idx]
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(1.dp, RoundedCornerShape(12.dp)),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(text = user.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DarkGreyText)
+                                    Row(
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Phone, contentDescription = "phone", tint = Color.Gray, modifier = Modifier.size(12.dp))
+                                        Text(text = user.phone, fontSize = 12.sp, color = Color.Gray)
+                                    }
+                                }
+
+                                // Status indicator chip
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (user.isBlocked) Color(0xFFFEE2E2) else Color(0xFFD1FAE5))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (user.isBlocked) "Blocked" else "Active",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = if (user.isBlocked) Color(0xFFDC2626) else Color(0xFF059669)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = CardBorderColor.copy(alpha = 0.5f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Icons.Default.Storefront, contentDescription = "store", tint = RoyalRedPrimary, modifier = Modifier.size(13.dp))
+                                        Text(text = "Shop: ${user.shopType}", fontSize = 12.sp, color = DarkGreyText, fontWeight = FontWeight.Medium)
+                                    }
+                                    Text(text = "Lang: ${user.preferredLang.uppercase()} | Active: ${user.loginTime}", fontSize = 10.sp, color = Color.Gray)
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        onClick = {
+                                            viewModel.toggleUserBlock(user)
+                                            val msg = if (user.isBlocked) "User unblocked successfully!" else "User blocked successfully!"
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (user.isBlocked) Color(0xFF10B981) else Color(0xFFEF4444)
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text(
+                                            text = if (user.isBlocked) "Unblock" else "Block Device",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.deleteUser(user)
+                                            Toast.makeText(context, "User deleted from active panel records", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "delete", tint = Color.Gray, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminLogosPanelScreen(viewModel: AppViewModel) {
+    val configByDb = viewModel.appConfig.collectAsState().value
+    val context = LocalContext.current
+
+    var appLogoInput by remember { mutableStateOf(configByDb.appLogoUrl) }
+    var productLogoInput by remember { mutableStateOf(configByDb.productDefaultLogoUrl) }
+    var companyLogoInput by remember { mutableStateOf(configByDb.companyLogoUrl) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Personalized Media Hub", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DarkGreyText)
+        Text("Manage all graphical elements and corporate preset logos globally from this consolidated hub control.", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 6.dp))
+
+        // Previews row
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, CardBorderColor)
+        ) {
+            Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Active Media Previews", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = RoyalRedPrimary)
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AsyncImage(
+                            model = appLogoInput,
+                            contentDescription = "App Logo preview",
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Text("App Icon", fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AsyncImage(
+                            model = productLogoInput,
+                            contentDescription = "Product Logo preview",
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Text("Product Default", fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AsyncImage(
+                            model = companyLogoInput,
+                            contentDescription = "Company Logo preview",
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, Color.LightGray, RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Text("Company Info", fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+
+        // Card edits
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                
+                // Form 1: App logo
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("1. App Icon / Onboarding Logo URL", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DarkGreyText)
+                    OutlinedTextField(
+                        value = appLogoInput,
+                        onValueChange = { appLogoInput = it },
+                        modifier = Modifier.fillMaxWidth().testTag("config_app_logo_url"),
+                        shape = RoundedCornerShape(8.dp),
+                        singleLine = true
+                    )
+                    Text("Enter URL of app logo appearing in Onboarding/Login screen", fontSize = 10.sp, color = Color.Gray)
+                }
+
+                HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
+
+                // Form 2: Product default
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("2. Products Pack Image Preset URL", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DarkGreyText)
+                    OutlinedTextField(
+                        value = productLogoInput,
+                        onValueChange = { productLogoInput = it },
+                        modifier = Modifier.fillMaxWidth().testTag("config_prod_logo_url"),
+                        shape = RoundedCornerShape(8.dp),
+                        singleLine = true
+                    )
+                    Text("Enter image URL to act as package generic representation if detail lacks image resource path.", fontSize = 10.sp, color = Color.Gray)
+                }
+
+                HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
+
+                // Form 3: Company logo
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("3. Corporate Contact Logo Graphic URL", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DarkGreyText)
+                    OutlinedTextField(
+                        value = companyLogoInput,
+                        onValueChange = { companyLogoInput = it },
+                        modifier = Modifier.fillMaxWidth().testTag("config_comp_logo_url"),
+                        shape = RoundedCornerShape(8.dp),
+                        singleLine = true
+                    )
+                    Text("Corporate identity stamp used on about facilities cards & map panels.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Button(
+            onClick = {
+                viewModel.updateLogoUrls(
+                    appLogoInput.trim(),
+                    productLogoInput.trim(),
+                    companyLogoInput.trim()
+                )
+                Toast.makeText(context, "Dynamic asset configuration updated successfully!", Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("save_logos_btn"),
+            colors = ButtonDefaults.buttonColors(containerColor = RoyalRedPrimary),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Publish Custom Assets Branding Config", fontWeight = FontWeight.Bold, color = Color.White)
         }
     }
 }

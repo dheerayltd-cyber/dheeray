@@ -1,3 +1,6 @@
+import java.net.URL
+import java.net.HttpURLConnection
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -119,3 +122,55 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
+tasks.register("createJsonBin") {
+    doLast {
+        try {
+            val url = URL("https://api.npoint.io")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            val json = """{"rates": [], "notices": []}"""
+            conn.outputStream.use { os ->
+                os.write(json.toByteArray())
+            }
+            if (conn.responseCode == 200 || conn.responseCode == 201) {
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                println("SUCCESS: $response")
+            } else {
+                val response = conn.errorStream.bufferedReader().use { it.readText() }
+                println("ERROR ${conn.responseCode}: $response")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}
+
+tasks.register("createKvdbBucket") {
+    doLast {
+        try {
+            val url = URL("https://kvdb.io/")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            conn.doOutput = true
+            val postData = "email=dheeray.ltd@gmail.com"
+            conn.outputStream.use { os ->
+                os.write(postData.toByteArray())
+            }
+            if (conn.responseCode == 200 || conn.responseCode == 201) {
+                val response = conn.inputStream.bufferedReader().use { it.readText() }
+                println("SUCCESS BUCKET ID: $response")
+            } else {
+                val response = conn.errorStream.bufferedReader().use { it.readText() }
+                println("ERROR ${conn.responseCode}: $response")
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+}
+
+

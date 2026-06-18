@@ -105,8 +105,7 @@ fun RajshahiTopBar(
     isHindi: Boolean,
     customLogoUrl: String,
     onLanguageToggle: () -> Unit,
-    onMenuClick: () -> Unit,
-    onAdminClick: () -> Unit
+    onMenuClick: () -> Unit
 ) {
     TopAppBar(
         modifier = Modifier.border(width = (0.5).dp, color = CardBorderColor),
@@ -177,12 +176,6 @@ fun RajshahiTopBar(
                     )
                 }
             }
-            IconButton(
-                onClick = onAdminClick,
-                modifier = Modifier.testTag("admin_header_button")
-            ) {
-                Icon(Icons.Default.AdminPanelSettings, contentDescription = "Admin Area", tint = RoyalRedPrimary)
-            }
         }
     )
 }
@@ -190,170 +183,301 @@ fun RajshahiTopBar(
 // Programmatic High-Contrast FMCG Icon Drawing Composable to avoid missing image file bugs
 @Composable
 fun ProductGraphic(imageResName: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color.White, Color(0xFFFDEBD0))
+    val trimmed = imageResName.trim()
+    val isUrl = trimmed.startsWith("http://") || 
+                trimmed.startsWith("https://") || 
+                trimmed.startsWith("content://") || 
+                trimmed.startsWith("file://") || 
+                trimmed.contains("/") || 
+                trimmed.contains(".")
+
+    if (isUrl) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .border(2.dp, GoldSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = trimmed,
+                contentDescription = "Product Image",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.White, Color(0xFFFAF9F6))
+                    )
+                )
+                .border(2.dp, GoldSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            val infiniteTransition = rememberInfiniteTransition()
+            val bounce by infiniteTransition.animateFloat(
+                initialValue = 0.97f,
+                targetValue = 1.03f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1500, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
                 )
             )
-            .border(2.dp, GoldSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        val infiniteTransition = rememberInfiniteTransition()
-        val bounce by infiniteTransition.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 1.04f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            )
-        )
 
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp)
-                .graphicsLayer(scaleX = bounce, scaleY = bounce)
-        ) {
-            val width = size.width
-            val height = size.height
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp)
+                    .graphicsLayer(scaleX = bounce, scaleY = bounce)
+            ) {
+                val width = size.width
+                val height = size.height
 
-            when (imageResName) {
-                "atta" -> {
-                    // Wheat sheaf / bag drawing
-                    drawRoundRect(
-                        color = RoyalRedPrimary,
-                        topLeft = Offset(width * 0.25f, height * 0.3f),
-                        size = Size(width * 0.5f, height * 0.55f),
-                        cornerRadius = CornerRadius(16f, 16f),
-                        style = Stroke(width = 6f)
-                    )
-                    // Decorative inner wheat rays
-                    drawLine(
-                        color = GoldSecondary,
-                        start = Offset(width * 0.5f, height * 0.15f),
-                        end = Offset(width * 0.5f, height * 0.75f),
-                        strokeWidth = 6f
-                    )
-                    drawLine(
-                        color = GoldSecondary,
-                        start = Offset(width * 0.5f, height * 0.4f),
-                        end = Offset(width * 0.35f, height * 0.3f),
-                        strokeWidth = 5f
-                    )
-                    drawLine(
-                        color = GoldSecondary,
-                        start = Offset(width * 0.5f, height * 0.5f),
-                        end = Offset(width * 0.65f, height * 0.4f),
-                        strokeWidth = 5f
-                    )
-                    drawLine(
-                        color = GoldSecondary,
-                        start = Offset(width * 0.5f, height * 0.6f),
-                        end = Offset(width * 0.35f, height * 0.5f),
-                        strokeWidth = 5f
-                    )
-                    // Grain seed shapes
-                    drawCircle(color = GoldSecondary, radius = 8f, center = Offset(width * 0.5f, height * 0.25f))
-                }
-                "maida" -> {
-                    // Beautiful pure white cooking mixing bowl and sieve cloud
-                    drawArc(
-                        color = Color(0xFF34495E),
-                        startAngle = 0f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset(width * 0.25f, height * 0.45f),
-                        size = Size(width * 0.5f, height * 0.35f)
-                    )
-                    // Fluffy white maida mountain
-                    drawArc(
-                        color = Color.White,
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset(width * 0.3f, height * 0.32f),
-                        size = Size(width * 0.4f, height * 0.3f),
-                        style = Stroke(width = 8f)
-                    )
-                    drawCircle(color = Color.White, radius = 10f, center = Offset(width * 0.45f, height * 0.42f))
-                    drawCircle(color = Color.White, radius = 12f, center = Offset(width * 0.55f, height * 0.38f))
-                }
-                "suji" -> {
-                    // Semolina grains inside gold standard medal shape
-                    drawCircle(
-                        color = GoldSecondary,
-                        radius = width * 0.32f,
-                        center = Offset(width * 0.5f, height * 0.5f),
-                        style = Stroke(width = 5f)
-                    )
-                    // Draw mini dots representing suji granules
-                    val dots = listOf(
-                        Offset(width * 0.4f, height * 0.4f),
-                        Offset(width * 0.6f, height * 0.42f),
-                        Offset(width * 0.5f, height * 0.52f),
-                        Offset(width * 0.42f, height * 0.6f),
-                        Offset(width * 0.58f, height * 0.58f),
-                        Offset(width * 0.52f, height * 0.35f),
-                        Offset(width * 0.48f, height * 0.45f),
-                        Offset(width * 0.45f, height * 0.5f)
-                    )
-                    dots.forEach { centerPoint ->
-                        drawCircle(color = Color(0xFFE59866), radius = 6f, center = centerPoint)
+                // 1. Determine background sack colors & text based on type
+                val baseColor1: Color
+                val baseColor2: Color
+                val labelColor: Color
+                val brandingText: String
+                val brandingTextHindi: String
+
+                when (trimmed) {
+                    "atta" -> {
+                        baseColor1 = Color(0xFFF5E4C3) // Warm golden wheat bagging color
+                        baseColor2 = Color(0xFFE5C493)
+                        labelColor = RoyalRedPrimary
+                        brandingText = "ATTA"
+                        brandingTextHindi = "राजशाही आटा"
+                    }
+                    "maida" -> {
+                        baseColor1 = Color(0xFFF9F9FB) // Pristine bleached white paper bag
+                        baseColor2 = Color(0xFFEDEFF2)
+                        labelColor = Color(0xFF1B4F72)
+                        brandingText = "MAIDA"
+                        brandingTextHindi = "राजशाही मैदा"
+                    }
+                    "suji" -> {
+                        baseColor1 = Color(0xFFFEF9E7) // Semolina bright cream yellow bag
+                        baseColor2 = Color(0xFFFAD7A0)
+                        labelColor = Color(0xFF1E8449)
+                        brandingText = "SUJI"
+                        brandingTextHindi = "राजशाही सूजी"
+                    }
+                    "rava" -> {
+                        baseColor1 = Color(0xFFFCF3CF) // Light golden-tan standard sack
+                        baseColor2 = Color(0xFFF4D03F)
+                        labelColor = Color(0xFF78281F)
+                        brandingText = "RAVA"
+                        brandingTextHindi = "राजशाही रवा"
+                    }
+                    "choker" -> {
+                        baseColor1 = Color(0xFFE5E7E9) // Bio cattle feed coarse jute/rough look
+                        baseColor2 = Color(0xFFBDC3C7)
+                        labelColor = Color(0xFF5D4037)
+                        brandingText = "CHOKER"
+                        brandingTextHindi = "राजशाही चोकर"
+                    }
+                    else -> {
+                        baseColor1 = Color(0xFFF5CBA7)
+                        baseColor2 = Color(0xFFD35400)
+                        labelColor = RoyalRedPrimary
+                        brandingText = "FLOUR"
+                        brandingTextHindi = "राजशाही उत्पाद"
                     }
                 }
-                "rava" -> {
-                    // Cereal grain bundle layout
-                    drawOval(
-                        color = RoyalRedPrimary,
-                        topLeft = Offset(width * 0.32f, height * 0.22f),
-                        size = Size(width * 0.36f, height * 0.56f),
-                        style = Stroke(width = 4f)
+
+                // 2. Draw the exact custom 3D Bori (Flour Sack) silhouette path
+                val boriPath = Path().apply {
+                    // Top-left tied corner (ear 1)
+                    moveTo(width * 0.28f, height * 0.16f)
+                    quadraticTo(width * 0.23f, height * 0.10f, width * 0.16f, height * 0.08f)
+                    quadraticTo(width * 0.19f, height * 0.17f, width * 0.26f, height * 0.19f)
+                    
+                    // Left neck constriction
+                    quadraticTo(width * 0.34f, height * 0.21f, width * 0.34f, height * 0.24f)
+                    
+                    // Left body bulb expanding outwards
+                    quadraticTo(width * 0.16f, height * 0.50f, width * 0.22f, height * 0.85f)
+                    
+                    // Saggy bottom curved base
+                    quadraticTo(width * 0.50f, height * 0.90f, width * 0.78f, height * 0.85f)
+                    
+                    // Right body bulb expanding outwards
+                    quadraticTo(width * 0.84f, height * 0.50f, width * 0.66f, height * 0.24f)
+                    
+                    // Right constriction & top-right tied corner (ear 2)
+                    quadraticTo(width * 0.66f, height * 0.21f, width * 0.74f, height * 0.19f)
+                    quadraticTo(width * 0.81f, height * 0.17f, width * 0.84f, height * 0.08f)
+                    quadraticTo(width * 0.77f, height * 0.10f, width * 0.72f, height * 0.16f)
+                    
+                    // Concave top collar dipping slightly
+                    quadraticTo(width * 0.50f, height * 0.20f, width * 0.28f, height * 0.16f)
+                }
+
+                // Fill the bori sack structure with soft 3D shading
+                drawPath(
+                    path = boriPath,
+                    brush = Brush.linearGradient(
+                        colors = listOf(baseColor1, baseColor2),
+                        start = Offset(0f, 0f),
+                        end = Offset(width, height)
                     )
-                    drawLine(
-                        color = GoldSecondary,
-                        start = Offset(width * 0.5f, height * 0.2f),
-                        end = Offset(width * 0.5f, height * 0.8f),
-                        strokeWidth = 4f
-                    )
-                    for (i in 1..4) {
-                        val yOffset = height * (0.28f + i * 0.1f)
-                        drawLine(color = GoldSecondary, start = Offset(width * 0.5f, yOffset), end = Offset(width * 0.36f, yOffset - 15f), strokeWidth = 4f)
-                        drawLine(color = GoldSecondary, start = Offset(width * 0.5f, yOffset), end = Offset(width * 0.64f, yOffset - 15f), strokeWidth = 4f)
+                )
+
+                // Give the bori a subtle 3D border outline
+                drawPath(
+                    path = boriPath,
+                    color = Color.Black.copy(alpha = 0.15f),
+                    style = Stroke(width = 3f)
+                )
+
+                // 3. Draw premium tied neck ropes/burlap thread wraps
+                drawArc(
+                    color = Color(0xFF78281F),
+                    startAngle = 170f,
+                    sweepAngle = 200f,
+                    useCenter = false,
+                    topLeft = Offset(width * 0.33f, height * 0.21f),
+                    size = Size(width * 0.34f, height * 0.04f),
+                    style = Stroke(width = 5f)
+                )
+
+                // 4. Draw inside premium product brand certificate sticker
+                val stickerTop = height * 0.32f
+                val stickerHeight = height * 0.44f
+                val stickerWidth = width * 0.44f
+                val stickerLeft = width * 0.28f
+
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.85f),
+                    topLeft = Offset(stickerLeft, stickerTop),
+                    size = Size(stickerWidth, stickerHeight),
+                    cornerRadius = CornerRadius(12f, 12f)
+                )
+                drawRoundRect(
+                    color = labelColor,
+                    topLeft = Offset(stickerLeft + 4f, stickerTop + 4f),
+                    size = Size(stickerWidth - 8f, stickerHeight - 8f),
+                    cornerRadius = CornerRadius(10f, 10f),
+                    style = Stroke(width = 3f)
+                )
+
+                // 5. Draw decorative Wheat/FMCG motifs inside sticker based on type
+                when (trimmed) {
+                    "atta", "rava" -> {
+                        // Golden wheat stalk curve
+                        drawLine(
+                            color = labelColor,
+                            start = Offset(width * 0.5f, height * 0.65f),
+                            end = Offset(width * 0.5f, height * 0.72f),
+                            strokeWidth = 3f
+                        )
+                        drawCircle(color = GoldSecondary, radius = 5f, center = Offset(width * 0.46f, height * 0.67f))
+                        drawCircle(color = GoldSecondary, radius = 5f, center = Offset(width * 0.54f, height * 0.67f))
+                        drawCircle(color = GoldSecondary, radius = 5f, center = Offset(width * 0.44f, height * 0.63f))
+                        drawCircle(color = GoldSecondary, radius = 5f, center = Offset(width * 0.56f, height * 0.63f))
+                    }
+                    "maida" -> {
+                        // Pure refined flour cloud inside
+                        drawCircle(color = Color(0xFFE5E7E9), radius = 10f, center = Offset(width * 0.5f, height * 0.66f))
+                        drawCircle(color = Color(0xFFE5E7E9), radius = 7f, center = Offset(width * 0.45f, height * 0.67f))
+                        drawCircle(color = Color(0xFFE5E7E9), radius = 7f, center = Offset(width * 0.55f, height * 0.67f))
+                    }
+                    "suji" -> {
+                        // Semolina granules
+                        drawCircle(color = GoldSecondary, radius = 4f, center = Offset(width * 0.46f, height * 0.65f))
+                        drawCircle(color = GoldSecondary, radius = 4f, center = Offset(width * 0.54f, height * 0.66f))
+                        drawCircle(color = GoldSecondary, radius = 3f, center = Offset(width * 0.50f, height * 0.68f))
+                        drawCircle(color = GoldSecondary, radius = 4f, center = Offset(width * 0.51f, height * 0.63f))
+                    }
+                    "choker" -> {
+                        // Organic Leaf shapes
+                        val pathLeaf = Path().apply {
+                            moveTo(width * 0.5f, height * 0.70f)
+                            quadraticTo(width * 0.42f, height * 0.65f, width * 0.5f, height * 0.60f)
+                            quadraticTo(width * 0.58f, height * 0.65f, width * 0.5f, height * 0.70f)
+                        }
+                        drawPath(path = pathLeaf, color = labelColor)
                     }
                 }
-                "choker" -> {
-                    // Field green leaf healthy cattle feed brand look
-                    drawRoundRect(
-                        color = Color(0xFF27AE60),
-                        topLeft = Offset(width * 0.28f, height * 0.28f),
-                        size = Size(width * 0.44f, height * 0.48f),
-                        cornerRadius = CornerRadius(24f, 24f),
-                        style = Stroke(width = 5f)
-                    )
-                    // Leaves inside
-                    val path = Path().apply {
-                        moveTo(width * 0.5f, height * 0.68f)
-                        quadraticTo(width * 0.34f, height * 0.5f, width * 0.5f, height * 0.36f)
-                        quadraticTo(width * 0.66f, height * 0.5f, width * 0.5f, height * 0.68f)
-                    }
-                    drawPath(path = path, color = Color(0xFF2E7D32))
+
+                // 6. Draw branding textual indicators "RAJSHAHI" and the bag item
+                // Draw decorative red/brand banner inside bag
+                drawRect(
+                    color = labelColor,
+                    topLeft = Offset(width * 0.32f, height * 0.38f),
+                    size = Size(width * 0.36f, height * 0.18f)
+                )
+
+                // Gold star icons for the Premium certification
+                drawCircle(color = GoldSecondary, radius = 3f, center = Offset(width * 0.5f, height * 0.35f))
+                drawCircle(color = GoldSecondary, radius = 3f, center = Offset(width * 0.45f, height * 0.35f))
+                drawCircle(color = GoldSecondary, radius = 3f, center = Offset(width * 0.55f, height * 0.35f))
+            }
+
+            // Overlay English name on sticker
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.42f)
+                    .padding(top = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val textColor = when (trimmed) {
+                    "atta" -> RoyalRedPrimary
+                    "maida" -> Color(0xFF1B4F72)
+                    "suji" -> Color(0xFF1E8449)
+                    "rava" -> Color(0xFF78281F)
+                    "choker" -> Color(0xFF5D4037)
+                    else -> RoyalRedPrimary
                 }
-                else -> {
-                    // Dynamic Ad banner layout visual
-                    val grad = Brush.sweepGradient(
-                        colors = listOf(RoyalRedPrimary, GoldSecondary, RoyalRedPrimary)
-                    )
-                    drawCircle(
-                        brush = grad,
-                        radius = width * 0.35f,
-                        center = Offset(width * 0.5f, height * 0.5f),
-                        style = Stroke(width = 8f)
-                    )
-                    drawCircle(color = RoyalRedPrimary, radius = 12f, center = Offset(width * 0.5f, height * 0.5f))
+
+                Text(
+                    text = "RAJSHAHI",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 17.dp)
+                )
+
+                val displaySub = when (trimmed) {
+                    "atta" -> "ATTA"
+                    "maida" -> "MAIDA"
+                    "suji" -> "SUJI"
+                    "rava" -> "RAVA"
+                    "choker" -> "CHOKER"
+                    else -> "FLOUR"
                 }
+
+                Text(
+                    text = displaySub,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                val displayHi = when (trimmed) {
+                    "atta" -> "आटा"
+                    "maida" -> "मैदा"
+                    "suji" -> "सूजी"
+                    "rava" -> "रवा"
+                    "choker" -> "चोकर"
+                    else -> "उत्पाद"
+                }
+
+                Text(
+                    text = displayHi,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -557,4 +681,293 @@ fun BrandLogo(
         }
     }
 }
+
+// Global predefined list of 28 states of India and their major districts/cities for automatic UI selection.
+val IndiaStatesAndDistricts: Map<String, List<String>> = mapOf(
+    "Andhra Pradesh" to listOf(
+        "Alluri Sitharama Raju", "Anakapalli", "Ananthapuramu", "Annamayya", "Bapatla", 
+        "Chittoor", "East Godavari", "Eluru", "Guntur", "Kakinada", 
+        "Krishna", "Kurnool", "NTR", "Nandyal", "Nellore", 
+        "Palnadu", "Parvathipuram Manyam", "Prakasam", "Srikakulam", "Sri Satya Sai", 
+        "Tirupati", "Visakhapatnam", "Vizianagaram", "West Godavari", "Amberdkar Konaseema", "Kadapa"
+    ),
+    "Arunachal Pradesh" to listOf(
+        "Anjaw", "Changlang", "Dibang Valley", "East Kameng", "East Siang", 
+        "Itanagar Capital Complex", "Kamle", "Keyi Panyor", "Kra Daadi", "Kurung Kumey", 
+        "Lepa Rada", "Longding", "Lower Dibang Valley", "Lower Siang", "Lower Subansiri", 
+        "Namsai", "Pakke Kessang", "Papum Pare", "Shi Yomi", "Siang", 
+        "Tawang", "Tirap", "Upper Siang", "Upper Subansiri", "West Kameng", "West Siang"
+    ),
+    "Assam" to listOf(
+        "Bajali", "Baksa", "Barpeta", "Biswanath", "Bongaigaon", 
+        "Cachar", "Charaideo", "Chirang", "Darrang", "Dhemaji", 
+        "Dhubri", "Dibrugarh", "Dima Hasao", "Goalpara", "Golaghat", 
+        "Hailakandi", "Hojai", "Jorhat", "Kamrup", "Kamrup Metropolitan", 
+        "Karbi Anglong", "Karimganj", "Kokrajhar", "Lakhimpur", "Majuli", 
+        "Morigaon", "Nagaon", "Nalbari", "Sivasagar", "Sonitpur", 
+        "South Salmara-Mankachar", "Tamulpur", "Tinsukia", "Udalguri", "West Karbi Anglong"
+    ),
+    "Bihar" to listOf(
+        "Araria", "Arwal", "Aurangabad", "Banka", "Begusarai", 
+        "Bhagalpur", "Bhojpur", "Buxar", "Darbhanga", "East Champaran", 
+        "Gaya", "Gopalganj", "Jamui", "Jehanabad", "Kaimur", 
+        "Katihar", "Khagaria", "Kishanganj", "Lakhisarai", "Madhepura", 
+        "Madhubani", "Munger", "Muzaffarpur", "Nalanda", "Nawada", 
+        "Patna", "Purnia", "Rohtas", "Saharsa", "Samastipur", 
+        "Saran", "Sheikhpura", "Sheohar", "Sitamarhi", "Siwan", 
+        "Supaul", "Vaishali", "West Champaran"
+    ),
+    "Chhattisgarh" to listOf(
+        "Balod", "Balodabazar-Bhatapara", "Balrampur", "Bastar", "Bemetara", 
+        "Bijapur", "Bilaspur", "Dantewada", "Dhamtari", "Durg", 
+        "Gariaband", "Gaurela-Pendra-Marwahi", "Janjgir-Champa", "Jashpur", "Kanker", 
+        "Kawardha", "Khairagarh-Chhuikhadan-Gandai", "Kondagaon", "Korba", "Koriya", 
+        "Mahasamund", "Manendragarh-Chirmiri-Bharatpur", "Mohla-Manpur-Ambagarh Chowki", "Mungeli", "Narayanpur", 
+        "Raigarh", "Raipur", "Rajnandgaon", "Sarangarh-Bilaigarh", "Shakti", 
+        "Sukma", "Surajpur", "Surguja"
+    ),
+    "Goa" to listOf("North Goa", "South Goa"),
+    "Gujarat" to listOf(
+        "Ahmedabad", "Amreli", "Anand", "Aravalli", "Banaskantha", 
+        "Bharuch", "Bhavnagar", "Botad", "Chhota Udepur", "Dahod", 
+        "Dang", "Devbhumi Dwarka", "Gandhinagar", "Gir Somnath", "Jamnagar", 
+        "Junagadh", "Kheda", "Kutch", "Mahisagar", "Mehsana", 
+        "Morbi", "Narmada", "Navsari", "Panchmahal", "Patan", 
+        "Porbandar", "Rajkot", "Sabarkantha", "Surat", "Surendranagar", 
+        "Tapi", "Vadodara", "Valsad"
+    ),
+    "Haryana" to listOf(
+        "Ambala", "Bhiwani", "Charkhi Dadri", "Faridabad", "Fatehabad", 
+        "Gurugram", "Hisar", "Jhajjar", "Jind", "Kaithal", 
+        "Karnal", "Kurukshetra", "Mahendragarh", "Nuh", "Palwal", 
+        "Panchkula", "Panipat", "Rewari", "Rohtak", "Sirsa", 
+        "Sonipat", "Yamunanagar"
+    ),
+    "Himachal Pradesh" to listOf(
+        "Bilaspur", "Chamba", "Hamirpur", "Kangra", "Kinnaur", 
+        "Kullu", "Lahaul and Spiti", "Mandi", "Shimla", "Sirmaur", 
+        "Solan", "Una"
+    ),
+    "Jharkhand" to listOf(
+        "Bokaro", "Chatra", "Deoghar", "Dhanbad", "Dumka", 
+        "East Singhbhum", "Garhwa", "Giridih", "Godda", "Gumla", 
+        "Hazaribagh", "Jamtara", "Khunti", "Koderma", "Latehar", 
+        "Lohardaga", "Pakur", "Palamu", "Ramgarh", "Ranchi", 
+        "Sahibganj", "Seraikela Kharsawan", "Simdega", "West Singhbhum"
+    ),
+    "Karnataka" to listOf(
+        "Bagalkot", "Ballari", "Belagavi", "Bengaluru Rural", "Bengaluru Urban", 
+        "Bidar", "Chamarajanagar", "Chikkaballapur", "Chikkamagaluru", "Chitradurga", 
+        "Dakshina Kannada", "Davanagere", "Dharwad", "Gadag", "Hassan", 
+        "Haveri", "Kalaburagi", "Kodagu", "Kolar", "Koppal", 
+        "Mandya", "Mysuru", "Raichur", "Ramanagara", "Shivamogga", 
+        "Tumakuru", "Udupi", "Uttara Kannada", "Vijayanagara", "Vijayapura", 
+        "Yadgir"
+    ),
+    "Kerala" to listOf(
+        "Alappuzha", "Ernakulam", "Idukki", "Kannur", "Kasaragod", 
+        "Kollam", "Kottayam", "Kozhikode", "Malappuram", "Palakkad", 
+        "Pathanamthitta", "Thiruvananthapuram", "Thrissur", "Wayanad"
+    ),
+    "Madhya Pradesh" to listOf(
+        "Agar Malwa", "Alirajpur", "Anuppur", "Ashoknagar", "Balaghat", 
+        "Barwani", "Betul", "Bhind", "Bhopal", "Burhanpur", 
+        "Chhatarpur", "Chhindwara", "Damoh", "Datia", "Dewas", 
+        "Dhar", "Dindori", "Guna", "Gwalior", "Harda", 
+        "Narmadapuram", "Indore", "Jabalpur", "Jhabua", "Katni", "Khandwa", 
+        "Khargone", "Maihar", "Mandla", "Mandsaur", "Mauganj", 
+        "Morena", "Narsinghpur", "Neemuch", "Niwari", 
+        "Pandhurna", "Panna", "Raisen", "Rajgarh", "Ratlam", 
+        "Rewa", "Sagar", "Satna", "Sehore", "Seoni", 
+        "Shahdol", "Shajapur", "Sheopur", "Shivpuri", "Sidhi", 
+        "Singrauli", "Tikamgarh", "Ujjain", "Umaria", "Vidisha"
+    ),
+    "Maharashtra" to listOf(
+        "Ahmednagar (Ahilyanagar)", "Akola", "Amravati", "Beed", "Bhandara", 
+        "Buldhana", "Chandrapur", "Chhatrapati Sambhajinagar", "Dhule", "Gadchiroli", 
+        "Gondia", "Hingoli", "Jalgaon", "Jalna", "Kolhapur", 
+        "Latur", "Mumbai City", "Mumbai Suburban", "Nagpur", "Nanded", 
+        "Nandurbar", "Nashik", "Osmanabad (Dharashiv)", "Palghar", "Parbhani", 
+        "Pune", "Raigad", "Ratnagiri", "Sangli", "Satara", 
+        "Sindhudurg", "Solapur", "Thane", "Wardha", "Washim", 
+        "Yavatmal"
+    ),
+    "Manipur" to listOf(
+        "Bishnupur", "Chandel", "Churachandpur", "Imphal East", "Imphal West", 
+        "Jiribam", "Kakching", "Kamjong", "Kangpokpi", "Noney", 
+        "Pherzawl", "Senapati", "Tamenglong", "Tengnoupal", "Thoubal", 
+        "Ukhrul"
+    ),
+    "Meghalaya" to listOf(
+        "East Garo Hills", "East Jaintia Hills", "East Khasi Hills", "Eastern West Khasi Hills", "North Garo Hills", 
+        "Ri Bhoi", "South Garo Hills", "South West Garo Hills", "South West Khasi Hills", "West Garo Hills", 
+        "West Jaintia Hills", "West Khasi Hills"
+    ),
+    "Mizoram" to listOf(
+        "Aizawl", "Champhai", "Hnahthial", "Khawzawl", "Kolasib", 
+        "Lawngtlai", "Lunglei", "Mamit", "Saiha", "Saitual", 
+        "Serchhip"
+    ),
+    "Nagaland" to listOf(
+        "Chümoukedima", "Dimapur", "Kiphire", "Kohima", "Longleng", 
+        "Mokokchung", "Mon", "Niuland", "Noklak", "Peren", 
+        "Phek", "Shamator", "Tseminyu", "Tuensang", "Wokha", 
+        "Zunheboto"
+    ),
+    "Odisha" to listOf(
+        "Angul", "Balangir", "Balasore", "Bargarh", "Bhadrak", 
+        "Boudh", "Cuttack", "Deogarh", "Dhenkanal", "Gajapati", 
+        "Ganjam", "Jagatsinghpur", "Jajpur", "Jharsuguda", "Kalahandi", 
+        "Kandhamal", "Kendrapara", "Kendujhar", "Khordha", "Koraput", 
+        "Malkangiri", "Mayurbhanj", "Nabarangpur", "Nayagarh", "Nuapada", 
+        "Puri", "Rayagada", "Sambalpur", "Subarnapur", "Sundargarh"
+    ),
+    "Punjab" to listOf(
+        "Amritsar", "Barnala", "Bathinda", "Faridkot", "Fatehgarh Sahib", 
+        "Fazilka", "Ferozepur", "Gurdaspur", "Hoshiarpur", "Jalandhar", 
+        "Kapurthala", "Ludhiana", "Malerkotla", "Mansa", "Moga", 
+        "Pathankot", "Patiala", "Rupnagar", "Sahibzada Ajit Singh Nagar (Mohali)", "Sangrur", 
+        "Shahid Bhagat Singh Nagar (Nawanshahr)", "Sri Muktsar Sahib", "Tarn Taran"
+    ),
+    "Rajasthan" to listOf(
+        "Ajmer", "Alwar", "Anupgarh", "Balotra", "Banswara", 
+        "Baran", "Barmer", "Beawar", "Bharatpur", "Bhilwara", 
+        "Bikaner", "Bundi", "Chittorgarh", "Churu", "Dausa", 
+        "Deeg", "Dholpur", "Didwana-Kuchaman", "Dudu", "Dungarpur", 
+        "Gangapur City", "Hanumangarh", "Jaipur", "Jaipur Rural", "Jaisalmer", 
+        "Jalore", "Jhalawar", "Jhunjhunu", "Jodhpur", "Jodhpur Rural", 
+        "Karauli", "Kekri", "Khairthal-Tijara", "Kota", "Kotputli-Behror", 
+        "Nagaur", "Neem Ka Thana", "Pali", "Phalodi", "Pratapgarh", 
+        "Rajsamand", "Salumbar", "Sanchore", "Sawai Madhopur", "Shahpura", 
+        "Sikar", "Sirohi", "Sri Ganganagar", "Tonk", "Udaipur"
+    ),
+    "Sikkim" to listOf(
+        "Gangtok", "Gyalshing", "Mangan", "Namchi", "Pakyong", 
+        "Soreng"
+    ),
+    "Tamil Nadu" to listOf(
+        "Ariyalur", "Chengalpattu", "Chennai", "Coimbatore", "Cuddalore", 
+        "Dharmapuri", "Dindigul", "Erode", "Kallakurichi", "Kancheepuram", 
+        "Karur", "Krishnagiri", "Madurai", "Mayiladuthurai", "Nagapattinam", 
+        "Namakkal", "Nilgiris", "Perambalur", "Pudukkottai", "Ramanathapuram", 
+        "Ranipet", "Salem", "Sivaganga", "Tenkasi", "Thanjavur", 
+        "Theni", "Thoothukudi", "Tiruchirappalli", "Tirunelveli", "Tirupathur", 
+        "Tiruppur", "Tiruvallur", "Tiruvannamalai", "Tiruvarur", "Vellore", 
+        "Viluppuram", "Virudhunagar"
+    ),
+    "Telangana" to listOf(
+        "Adilabad", "Bhadradri Kothagudem", "Hanamkonda", "Hyderabad", "Jagtial", 
+        "Jangaon", "Jayashankar Bhupalpally", "Jogulamba Gadwal", "Kamareddy", "Karimnagar", 
+        "Khammam", "Kumuram Bheem Asifabad", "Mahabubabad", "Mahabubnagar", "Mancherial", 
+        "Medak", "Medchal-Malkajgiri", "Mulugu", "Nagarkurnool", "Nalgonda", 
+        "Narayanpet", "Nirmal", "Nizamabad", "Peddapalli", "Rajanna Sircilla", 
+        "Rangareddy", "Sangareddy", "Siddipet", "Suryapet", "Vikarabad", 
+        "Wanaparthy", "Warangal", "Yadadri Bhuvanagiri"
+    ),
+    "Tripura" to listOf(
+        "Dhalai", "Gomati", "Khowai", "North Tripura", "Sepahijala", 
+        "South Tripura", "Unakoti", "West Tripura"
+    ),
+    "Uttar Pradesh" to listOf(
+        "Agra", "Aligarh", "Ambedkar Nagar", "Amethi", "Amroha", 
+        "Auraiya", "Ayodhya", "Azamgarh", "Baghpat", "Bahraich", 
+        "Ballia", "Balrampur", "Banda", "Barabanki", "Bareilly", 
+        "Basti", "Bhadohi", "Bijnor", "Budaun", "Bulandshahr", 
+        "Chandauli", "Chitrakoot", "Deoria", "Etah", "Etawah", 
+        "Farrukhabad", "Fatehpur", "Firozabad", "Gautam Buddha Nagar", "Ghaziabad", 
+        "Ghazipur", "Gonda", "Gorakhpur", "Hamirpur", "Hapur", 
+        "Hardoi", "Hathras", "Jalaun", "Jaunpur", "Jhansi", 
+        "Kannauj", "Kanpur Dehat", "Kanpur Nagar", "Kasganj", "Kaushambi", 
+        "Kheri", "Kushinagar", "Lalitpur", "Lucknow", "Maharajganj", 
+        "Mahoba", "Mainpuri", "Mathura", "Mau", "Meerut", 
+        "Mirzapur", "Moradabad", "Muzaffarnagar", "Pilibhit", "Pratapgarh", 
+        "Prayagraj", "Raebareli", "Rampur", "Saharanpur", "Sambhal", 
+        "Sant Kabir Nagar", "Shahjahanpur", "Shamli", "Shravasti", "Siddharthnagar", 
+        "Sitapur", "Sonbhadra", "Sultanpur", "Unnao", "Varanasi"
+    ),
+    "Uttarakhand" to listOf(
+        "Almora", "Bageshwar", "Chamoli", "Champawat", "Dehradun", 
+        "Haridwar", "Nainital", "Pauri Garhwal", "Pithoragarh", "Rudraprayag", 
+        "Tehri Garhwal", "Udham Singh Nagar", "Uttarkashi"
+    ),
+    "West Bengal" to listOf(
+        "Alipurduar", "Bankura", "Birbhum", "Cooch Behar", "Dakshin Dinajpur", 
+        "Darjeeling", "Hooghly", "Howrah", "Jalpaiguri", "Jhargram", 
+        "Kalimpong", "Kolkata", "Malda", "Murshidabad", "Nadia", 
+        "North 24 Parganas", "Paschim Bardhaman", "Paschim Medinipur", "Purba Bardhaman", "Purba Medinipur", 
+        "Purulia", "South 24 Parganas", "Uttar Dinajpur"
+    ),
+    "Andaman and Nicobar Islands" to listOf("Nicobar", "North and Middle Andaman", "South Andaman"),
+    "Chandigarh" to listOf("Chandigarh"),
+    "Dadra and Nagar Haveli and Daman and Diu" to listOf("Dadra and Nagar Haveli", "Daman", "Diu"),
+    "Delhi" to listOf("Central Delhi", "East Delhi", "New Delhi", "North Delhi", "North East Delhi", "North West Delhi", "Shahdara", "South Delhi", "South East Delhi", "South West Delhi", "West Delhi"),
+    "Jammu and Kashmir" to listOf("Anantnag", "Bandipora", "Baramulla", "Budgam", "Doda", "Ganderbal", "Jammu", "Kathua", "Kishtwar", "Kulgam", "Kupwara", "Poonch", "Pulwama", "Ramban", "Reasi", "Samba", "Shopian", "Srinagar", "Udhampur"),
+    "Ladakh" to listOf("Kargil", "Leh"),
+    "Lakshadweep" to listOf("Lakshadweep"),
+    "Puducherry" to listOf("Karaikal", "Mahé", "Puducherry", "Yanam")
+)
+
+@Composable
+fun OrnateDropdownSelector(
+    label: String,
+    selectedValue: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Select option"
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        OutlinedTextField(
+            readOnly = true,
+            value = selectedValue,
+            onValueChange = {},
+            label = { Text(label) },
+            placeholder = { Text(placeholder) },
+            trailingIcon = {
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
+                    contentDescription = "Dropdown indicator",
+                    modifier = Modifier.clickable { expanded = !expanded }
+                )
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = RoyalRedPrimary,
+                unfocusedBorderColor = CardBorderColor,
+                focusedLabelColor = RoyalRedPrimary
+            ),
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Overlay transparent click detector to handle dropdown trigger efficiently
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { expanded = !expanded }
+        )
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .background(Color.White)
+                .heightIn(max = 280.dp)
+        ) {
+            options.forEach { selectionOption ->
+                DropdownMenuItem(
+                    text = { Text(text = selectionOption, fontSize = 14.sp, color = DarkGreyText) },
+                    onClick = {
+                        onValueChange(selectionOption)
+                        expanded = false
+                    },
+                    modifier = Modifier.background(Color.White)
+                )
+            }
+        }
+    }
+}
+
 

@@ -58,6 +58,7 @@ fun MainAppEntry() {
     val viewModel: AppViewModel = viewModel()
     val config by viewModel.appConfig.collectAsState()
     val isHindi = config.currentLang == "hi"
+    val isAdminLoggedIn by viewModel.isAdminLoggedIn.collectAsState()
 
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -71,6 +72,20 @@ fun MainAppEntry() {
     var showAdminLoginDialog by remember { mutableStateOf(false) }
     var usernameInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
+
+    val registeredUsers by viewModel.allRegisteredUsers.collectAsState()
+    LaunchedEffect(config.clientPhone, config.isClientLoggedIn, registeredUsers) {
+        if (config.isClientLoggedIn) {
+            val dbUser = registeredUsers.find { it.phone == config.clientPhone }
+            if (dbUser != null && dbUser.isBlocked) {
+                viewModel.logoutClient()
+                Toast.makeText(context, if (isHindi) "आपका नंबर ब्लॉक कर दिया गया है। कृपया एडमिन से संपर्क करें।" else "Your account has been blocked. Please contact admin.", Toast.LENGTH_LONG).show()
+                navController.navigate("login_onboarding") {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        }
+    }
 
     // Maintenance blocking check
     if (config.isMaintenanceMode && !currentRoute.startsWith("admin")) {
@@ -201,13 +216,6 @@ fun MainAppEntry() {
                             HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
                         }
                         item {
-                            DrawerItemRow(Icons.Default.AppRegistration, getTxt("dealer_reg", isHindi), currentRoute == "dealer_registration") {
-                                scope.launch { drawerState.close() }
-                                navController.navigate("dealer_registration")
-                            }
-                            HorizontalDivider(color = CardBorderColor.copy(alpha = 0.5f))
-                        }
-                        item {
                             DrawerItemRow(Icons.Default.PhotoLibrary, if (isHindi) "चित्र गैलरी" else "Image Gallery", currentRoute == "image_gallery") {
                                 scope.launch { drawerState.close() }
                                 navController.navigate("image_gallery")
@@ -261,18 +269,17 @@ fun MainAppEntry() {
         ) {
             Scaffold(
                 topBar = {
-                    if (currentRoute != "splash" && !currentRoute.startsWith("admin")) {
+                    if (currentRoute != "splash" && currentRoute != "login_onboarding" && !currentRoute.startsWith("admin")) {
                         RajshahiTopBar(
                             isHindi = isHindi,
                             customLogoUrl = config.customLogoUrl,
                             onLanguageToggle = { viewModel.toggleLanguage() },
-                            onMenuClick = { scope.launch { drawerState.open() } },
-                            onAdminClick = { showAdminLoginDialog = true }
+                            onMenuClick = { scope.launch { drawerState.open() } }
                         )
                     }
                 },
                 bottomBar = {
-                    if (currentRoute != "splash" && !currentRoute.startsWith("admin")) {
+                    if (currentRoute != "splash" && currentRoute != "login_onboarding" && !currentRoute.startsWith("admin")) {
                         NavigationBar(
                             containerColor = Color.White,
                             tonalElevation = 8.dp
@@ -306,7 +313,7 @@ fun MainAppEntry() {
                                 colors = NavigationBarItemDefaults.colors(selectedIconColor = RoyalRedPrimary, selectedTextColor = RoyalRedPrimary, indicatorColor = GoldLight)
                             )
                             NavigationBarItem(
-                                selected = currentRoute == "more" || currentRoute == "about" || currentRoute == "contact" || currentRoute == "downloads" || currentRoute == "dealer_registration" || currentRoute == "image_gallery" || currentRoute == "videos",
+                                selected = currentRoute == "more" || currentRoute == "about" || currentRoute == "contact" || currentRoute == "downloads" || currentRoute == "image_gallery" || currentRoute == "videos",
                                 onClick = { navController.navigate("more") { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } },
                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "More") },
                                 label = { Text(getTxt("more", isHindi), fontSize = 10.sp, fontWeight = FontWeight.Bold) },
@@ -323,10 +330,31 @@ fun MainAppEntry() {
                 ) {
                     composable("splash") {
                         SplashScreen(isHindi, config) {
-                            navController.navigate("home") {
-                                popUpTo("splash") { inclusive = true }
+                            if (config.isClientLoggedIn) {
+                                navController.navigate("home") {
+                                    popUpTo("splash") { inclusive = true }
+                                }
+                            } else {
+                                navController.navigate("login_onboarding") {
+                                    popUpTo("splash") { inclusive = true }
+                                }
                             }
                         }
+                    }
+                    composable("login_onboarding") {
+                        LoginOnboardingScreen(
+                            viewModel = viewModel,
+                            onLoginSuccess = {
+                                navController.navigate("home") {
+                                    popUpTo("login_onboarding") { inclusive = true }
+                                }
+                            },
+                            onAdminLoginSuccess = {
+                                navController.navigate("admin_dashboard") {
+                                    popUpTo("login_onboarding") { inclusive = true }
+                                }
+                            }
+                        )
                     }
                     composable("home") {
                         HomeScreen(
@@ -357,9 +385,6 @@ fun MainAppEntry() {
                     // Client secondary page additions
                     composable("about") {
                         AboutCompanyScreen(isHindi) { navController.popBackStack() }
-                    }
-                    composable("dealer_registration") {
-                        DealerRegistrationScreen(viewModel, isHindi) { navController.popBackStack() }
                     }
                     composable("contact") {
                         ContactScreen(viewModel, isHindi) { navController.popBackStack() }
@@ -454,6 +479,7 @@ fun MainAppEntry() {
                                 val expectedUser = config.adminUsername.trim()
                                 val expectedPass = config.adminPassword.trim()
                                 if (usernameInput.trim() == expectedUser && passwordInput.trim() == expectedPass) {
+                                    viewModel.setAdminLoggedIn(true)
                                     showAdminLoginDialog = false
                                     usernameInput = ""
                                     passwordInput = ""

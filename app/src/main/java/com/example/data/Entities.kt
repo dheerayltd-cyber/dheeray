@@ -48,7 +48,8 @@ data class DailyRateEntity(
     val rateDifference: String = "0", // e.g., "+₹10" or "-₹5"
     val status: String = "Active", // "Active", "Draft", "Hidden", "Scheduled", "Expired"
     val scheduledForDate: String = "", // "YYYY-MM-DD" if scheduled in advance
-    val isForRate: Boolean = false
+    val isForRate: Boolean = false,
+    val ratePassword: String = ""
 )
 
 @Entity(tableName = "location_codes")
@@ -110,9 +111,29 @@ data class AppConfigEntity(
     val companyEmail: String = "dheeray.ltd@gmail.com",
     val companyFb: String = "https://facebook.com/rajshahiflour",
     val companyInsta: String = "https://instagram.com/rajshahiflour",
-    val companyMaps: String = "https://maps.google.com/?q=Dheeray+Edible+Varanasi",
+    val companyMaps: String = "https://share.google/ND4BRcDBdmsbDLO2z",
     val appVersion: String = "1.0.0",
     val adminUsername: String = "Dheeray@edit",
     val adminPassword: String = "dheeray@1000",
-    val shopkeeperPassword: String = "shop123"
+    val shopkeeperPassword: String = "shop123",
+    // Client login session state
+    val clientName: String = "",
+    val clientPhone: String = "",
+    val clientShopType: String = "",
+    val isClientLoggedIn: Boolean = false,
+    // Logo URLs configurable by admin
+    val appLogoUrl: String = "https://cdn-icons-png.flaticon.com/512/3256/3256114.png", // App icon
+    val productDefaultLogoUrl: String = "https://cdn-icons-png.flaticon.com/512/2821/2821803.png", // Product pack icon
+    val companyLogoUrl: String = "https://cdn-icons-png.flaticon.com/512/6122/6122394.png" // Factory/Company logo
+)
+
+@Entity(tableName = "registered_users")
+data class RegisteredUserEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val name: String,
+    val phone: String,
+    val shopType: String,
+    val loginTime: String,
+    val isBlocked: Boolean = false,
+    val preferredLang: String = "en"
 )
