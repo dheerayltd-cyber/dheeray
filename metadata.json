@@ -1,0 +1,6 @@
+{
+  "name": "Rajshahi",
+  "description": "Premium FMCG application for Rajshahi Flour Products by Dheeray Edible Private Limited.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
